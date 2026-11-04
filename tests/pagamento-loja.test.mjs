@@ -24,6 +24,8 @@ test('teste exibe aviso, respeita pendente, revisao e modo desativado',()=>{
 });
 test('botao envia apenas id do pedido com protecao CSRF; URL externa indevida nao abre',async()=>{
     const destinos=[];globalThis.location={assign:url=>destinos.push(url)};
+    let fechada=false;
+    globalThis.window={open:()=>({opener:null,location:{replace:()=>destinos.push('externo')},close:()=>{fechada=true;}})};
     const interceptar=mock.method(globalThis,'fetch',async(url,options)=>{
         assert.equal(url,'/mercado-pago/pedidos/10/iniciar');
         assert.equal(options.headers['X-Loja-Cliente'],'1');
@@ -32,9 +34,21 @@ test('botao envia apenas id do pedido com protecao CSRF; URL externa indevida na
     });
     try{
         const nodes=arvore(criarQuadroPagamento(pedido));const botao=nodes.find(n=>n.tag==='button');
-        await botao.events.click();assert.equal(destinos.length,0);assert.equal(botao.disabled,false);
+        await botao.events.click();assert.equal(destinos.length,0);assert.equal(botao.disabled,false);assert.equal(fechada,true);
         assert.ok(nodes.some(n=>n.textContent.includes('link de pagamento')));
     }finally{interceptar.mock.restore();}
+});
+test('pagamento abre em outra aba e deixa acompanhamento na loja',async()=>{
+    const destinos=[];globalThis.location={assign:url=>destinos.push(url)};
+    const aba={opener:globalThis,location:{replace:url=>destinos.push(url)},close:()=>{throw new Error('Aba nao deveria fechar.');}};
+    globalThis.window={open:(url,alvo)=>{assert.equal(url,'about:blank');assert.equal(alvo,'_blank');return aba;}};
+    const link='https://www.mercadopago.com.br/checkout/v1/redirect?order_id=ORDTST123';
+    const interceptar=mock.method(globalThis,'fetch',async()=>Response.json({url:link}));
+    try {
+        await arvore(criarQuadroPagamento(pedido)).find(n=>n.textContent==='Testar pagamento no Mercado Pago').events.click();
+        assert.equal(aba.opener,null);
+        assert.deepEqual(destinos,[link,'/loja/acompanhamento?pedido=10']);
+    } finally {interceptar.mock.restore();}
 });
 test('consulta nao aceita status da URL: usa backend e atualiza apenas com resposta',async()=>{
     const destinos=[];globalThis.location={assign:url=>destinos.push(url)};
@@ -47,6 +61,8 @@ test('consulta nao aceita status da URL: usa backend e atualiza apenas com respo
 });
 
 test('tentativa salva sem link nao oferece continuar ou verificar; erro preserva orientacao',async()=>{
+    let fechada=false;
+    globalThis.window={open:()=>({opener:null,location:{replace:()=>{}},close:()=>{fechada=true;}})};
     const nodes=arvore(criarQuadroPagamento({...pedido,mercadoPago:{...pedido.mercadoPago,iniciada:true,linkCriado:false}}));
     const botoes=nodes.filter(n=>n.tag==='button');
     assert.equal(botoes[0].textContent,'Testar pagamento no Mercado Pago');
@@ -54,6 +70,7 @@ test('tentativa salva sem link nao oferece continuar ou verificar; erro preserva
     const interceptar=mock.method(globalThis,'fetch',async()=>Response.json({mensagem:'Falha ao preparar link. Tente novamente.'},{status:502}));
     try {
         await botoes[0].events.click();
+        assert.equal(fechada,true);
         assert.equal(botoes[0].disabled,false);
         assert.equal(botoes[1].hidden,true);
         assert.ok(nodes.some(n=>n.textContent==='Falha ao preparar link. Tente novamente.'));

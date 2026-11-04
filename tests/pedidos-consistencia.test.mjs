@@ -778,7 +778,7 @@ test('webhook MP exige assinatura e consulta API; corpo forged nao confirma paga
     try {
         const requestId='req-webhook-123',ts='1793455200000';
         const assinatura='ts='+ts+',v1='+createHmac('sha256',env.MERCADO_PAGO.segredoWebhook)
-            .update('id:'+ordem.id.toLowerCase()+';request-id:'+requestId+';ts:'+ts+';').digest('hex');
+            .update('id:'+ordem.id+';request-id:'+requestId+';ts:'+ts+';').digest('hex');
         const enviar=(assinaturaAtual,bodyId=ordem.id)=>realFetch(base+'/webhook?data.id='+ordem.id,{
             method:'POST',headers:{'Content-Type':'application/json','x-signature':assinaturaAtual,'x-request-id':requestId},
             body:JSON.stringify({type:'order',live_mode:false,data:{id:bodyId,status:'processed',status_detail:'accredited'}})

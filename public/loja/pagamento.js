@@ -32,9 +32,17 @@ export function criarQuadroPagamento(pedido) {
     const instrucao = document.createElement("p");
     instrucao.className = "result-text";
     instrucao.textContent = !mp.disponivel ? "Consulta temporariamente indisponível. Não faça outro pagamento." :
-        mp.linkCriado ? "Se já concluiu o teste, verifique o pagamento aqui. A confirmação depende da consulta ao Mercado Pago." :
-        "Clique em Testar pagamento no Mercado Pago para abrir a página de pagamento.";
+        mp.linkCriado ? "O pagamento abre em outra aba. Depois, volte à aba da loja para acompanhar o pedido." :
+        "Clique em Testar pagamento no Mercado Pago. A página de pagamento abrirá em outra aba.";
     abrir.addEventListener("click", async () => {
+        // Em localhost, o Mercado Pago nao aceita uma URL local de retorno.
+        // A aba da loja fica aberta para o cliente voltar apos pagar.
+        const abaPagamento = window.open("about:blank", "_blank");
+        if (!abaPagamento) {
+            feedback.textContent = "O navegador bloqueou a nova aba. Permita pop-ups para esta loja e tente novamente.";
+            return;
+        }
+        abaPagamento.opener = null;
         abrir.disabled = true;
         feedback.textContent = "Preparando pagamento...";
         try {
@@ -42,8 +50,10 @@ export function criarQuadroPagamento(pedido) {
             const url = new URL(resultado.url);
             if (url.origin !== "https://www.mercadopago.com.br" || url.pathname !== "/checkout/v1/redirect" || url.username || url.password)
                 throw new Error("O link de pagamento não é válido.");
-            location.assign(url.href);
+            abaPagamento.location.replace(url.href);
+            location.assign("/loja/acompanhamento?pedido=" + encodeURIComponent(id));
         } catch (erro) {
+            abaPagamento.close();
             feedback.textContent = erro.message;
             abrir.disabled = false;
             consultar.hidden = !mp.linkCriado;

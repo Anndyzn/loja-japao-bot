@@ -93,6 +93,14 @@ export function assinaturaMpValida(id: unknown, assinatura: string | undefined, 
     const ts = timestamps[0]?.[1], hash = hashes[0]?.[1];
     if (!ts || !/^\d{10,16}$/.test(ts) || !hash || !/^[a-f0-9]{64}$/i.test(hash)) return false;
     // Retentativas antigas sao seguras: consulta autenticada atual + aplicacao idempotente no banco.
-    const esperado = createHmac("sha256", segredo).update("id:" + id.toLowerCase() + ";request-id:" + requestId + ";ts:" + ts + ";").digest();
-    return timingSafeEqual(esperado, Buffer.from(hash, "hex"));
+    // O simulador assina o ID recebido; entregas reais podem assinar o ID alfabetico em minusculas.
+    // Ambos exigem a mesma chave secreta e identificam a mesma order, consultada depois pela API.
+    const recebido = Buffer.from(hash, "hex");
+    const conferir = (dataId: string) => timingSafeEqual(
+        createHmac("sha256", segredo).update("id:" + dataId + ";request-id:" + requestId + ";ts:" + ts + ";").digest(),
+        recebido
+    );
+    const originalValido = conferir(id);
+    const minusculoValido = conferir(id.toLowerCase());
+    return originalValido || minusculoValido;
 }

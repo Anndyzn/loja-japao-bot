@@ -1661,7 +1661,7 @@ Configuracao no .env (nao vai para o Git):
 - MERCADO_PAGO_ACCESS_TOKEN: copie da aba Teste da aplicacao. Nao usar Public Key.
 - MERCADO_PAGO_MODO: desativado (padrao) ou teste.
 - MERCADO_PAGO_URL_RETORNO: origem HTTPS temporaria, sem caminho. Opcional; vazia
-  permite abrir o checkout, mas o comprador precisa voltar ao acompanhamento manualmente.
+  abre o checkout em outra aba e deixa a loja aberta no acompanhamento.
 - MERCADO_PAGO_WEBHOOK_SECRET: assinatura secreta da configuracao de Webhooks/Teste.
   Vazia deixa a rota de notificacoes indisponivel (503); nunca aceita eventos sem assinatura.
 
@@ -1681,8 +1681,8 @@ Fluxo de teste:
 3. Use comprador e cartao de teste indicados no painel/documentacao do Mercado Pago.
    Nao use cartao real nem transfira dinheiro. Pix depende da disponibilidade na conta;
    a consulta inicial com esta credencial nao listou Pix, entao isso ainda precisa ser validado.
-4. Volte a /loja/acompanhamento e abra o pedido. A tela consulta a API; tambem ha
-   o botao Verificar pagamento. So pagamento integral creditado vira pago.
+4. Volte a aba da loja apos pagar. O acompanhamento atualiza ao voltar para a aba;
+   tambem ha o botao Verificar pagamento. So pagamento integral creditado vira pago.
 5. Confira Pagamentos e historico no admin. Cliques/notificacoes repetidos nao criam
    segundo pagamento. Pedido pago em teste NAO pode ser marcado enviado.
 
@@ -1750,3 +1750,9 @@ logado no Mercado Pago, distinto do vendedor. Essa foi a verificacao observada
 localmente; o procedimento sem login da documentacao nao funcionou nesta conta.
 
 Validar o encaminhamento local: node --test tests/tunel-mercado-pago.test.mjs
+
+Webhook: o HMAC aceita o data.id da URL exatamente como recebido (simulador)
+ou convertido para minusculas (entregas reais). Ambas as formas exigem a assinatura
+valida com a chave secreta; a order e consultada na API antes de atualizar o pedido.
+Testes de assinatura cobrem divergencias de ID, request-id, timestamp e segredo.
+Referencia: https://github.com/mercadopago/sdk-nodejs/blob/master/src/utils/webhook/index.ts

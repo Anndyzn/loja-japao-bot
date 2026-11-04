@@ -395,3 +395,10 @@ if (contaAcompanhamento && (pedidoUrl !== null || ultimoPedido)) {
     pedidoIdInput.value = pedidoUrl ?? String(ultimoPedido.id);
     trackingForm.requestSubmit();
 }
+
+// Ao voltar da aba do Mercado Pago, consulta novamente o pedido.
+document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible" || !contaAcompanhamento || !pedidoIdInput.value) return;
+    const pedidoId = Number(pedidoIdInput.value);
+    if (Number.isSafeInteger(pedidoId) && pedidoId > 0) void buscarPedido(pedidoId);
+});

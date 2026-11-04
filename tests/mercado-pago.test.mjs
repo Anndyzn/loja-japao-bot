@@ -50,10 +50,14 @@ test('apenas pagamento integral creditado e Pix/cartao sao aprovados; reversoes 
     const boleto=base();boleto.transactions.payments[0].payment_method={type:'ticket',id:'bolbradesco'};
     assert.equal(avaliarOrder(boleto).revisao,true);
 });
-test('assinatura inclui id da URL, request-id e timestamp; normaliza maiusculas e rejeita adulteracoes',()=>{
+test('assinatura aceita ID exato ou em minusculas e rejeita adulteracoes',()=>{
     const segredo='segredo-ficticio',requestId='request-123',ts='1793455200000';
-    const hash=createHmac('sha256',segredo).update('id:'+id.toLowerCase()+';request-id:'+requestId+';ts:'+ts+';').digest('hex');
+    const hash=createHmac('sha256',segredo).update('id:'+id+';request-id:'+requestId+';ts:'+ts+';').digest('hex');
     const assinatura='ts='+ts+',v1='+hash;
+    assert.equal(assinaturaMpValida(id.toLowerCase(),assinatura,requestId,segredo),false);
+    const hashMinusculo=createHmac('sha256',segredo).update('id:'+id.toLowerCase()+';request-id:'+requestId+';ts:'+ts+';').digest('hex');
+    assert.equal(assinaturaMpValida(id,'ts='+ts+',v1='+hashMinusculo,requestId,segredo),true);
+    assert.equal(assinaturaMpValida(id.toLowerCase(),'ts='+ts+',v1='+hashMinusculo,requestId,segredo),true);
     assert.equal(assinaturaMpValida(id,assinatura,requestId,segredo),true);
     for(const args of [[id+'A',assinatura,requestId,segredo],[id,assinatura,'outro',segredo],
         [id,assinatura,requestId,'outro'],[id,assinatura+',ts='+ts,requestId,segredo],[id,'v1=x',requestId,segredo],
