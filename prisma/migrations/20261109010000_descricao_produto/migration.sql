@@ -1,0 +1,1 @@
+ALTER TABLE "Produto" ADD COLUMN "descricao" VARCHAR(2000);

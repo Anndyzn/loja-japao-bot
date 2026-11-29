@@ -53,7 +53,8 @@ export async function obterAcompanhamentoPedido(pedidoId: number, clienteAutenti
                 orderBy: {
                     criadoEm: "asc"
                 }
-            }
+            },
+            solicitacoesPosVenda: { orderBy: { id: "desc" }, take: 3 }
         }
     });
 
@@ -64,14 +65,16 @@ export async function obterAcompanhamentoPedido(pedidoId: number, clienteAutenti
         };
     }
 
-    const pagamentoAprovado = pedido.pagamentos.find((pagamento) => pagamento.status === "aprovado");
+    const pagamentoAprovado = pedido.pagamentos.find((pagamento) => pagamento.status === "aprovado" || pagamento.status === "reembolsado");
+    const reembolsado = pagamentoAprovado?.status === "reembolsado";
 
     const mercadoPago = await resumoMercadoPago(pedido.id);
     const acompanhamento = {
         mercadoPago,
         pedidoId: pedido.id,
         status: pedido.status,
-        mensagem: mercadoPago.revisao ? "Pagamento em revisao. Fale com a loja antes de continuar." : obterMensagemAcompanhamento(pedido.status),
+        mensagem: reembolsado ? "Pedido cancelado. Pagamento de teste reembolsado." :
+            mercadoPago.revisao ? "Pagamento em revisao. Fale com a loja antes de continuar." : obterMensagemAcompanhamento(pedido.status),
         pix: obterPixManual(pagamentoAprovado ? undefined : pedido.status),
         rastreio: pedido.status === "enviado" && pedido.transportadora && pedido.codigoRastreio
             ? { transportadora: pedido.transportadora, codigo: pedido.codigoRastreio }
@@ -109,6 +112,10 @@ export async function obterAcompanhamentoPedido(pedidoId: number, clienteAutenti
                 criadoEm: item.criadoEm.toISOString()
             };
         }),
+        solicitacoesPosVenda: pedido.solicitacoesPosVenda.map(item => ({
+            id: item.id, tipo: item.tipo, descricao: item.descricao, status: item.status,
+            resolucao: item.resolucao, criadoEm: item.criadoEm.toISOString()
+        })),
         total: Number(pedido.total),
         subtotalProdutos: Number(pedido.subtotalProdutos),
         freteValor: Number(pedido.freteValor),

@@ -9,7 +9,7 @@ type ErroHttp = Error & {
 export const tratarRotaNaoEncontrada: RequestHandler = (req, res) => {
     return res.status(404).json({
         mensagem: "Rota nao encontrada",
-        caminho: req.originalUrl,
+        caminho: req.path,
         requestId: res.locals.requestId
     });
 };
@@ -24,7 +24,7 @@ export const tratarErros: ErrorRequestHandler = (erro, req, res, next) => {
     console.error("Erro na requisicao:", {
         requestId: res.locals.requestId,
         metodo: req.method,
-        caminho: req.originalUrl,
+        caminho: req.path,
         erro
     });
 

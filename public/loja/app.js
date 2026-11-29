@@ -2,9 +2,22 @@ import { obterContaCliente } from "./conta-api.js";
 import { aplicarConfiguracaoPublica } from "./configuracao.js";
 
 const productsGrid = document.querySelector("#products-grid");
+const detailPage = document.querySelector("#produto-detalhe");
+const detailMedia = document.querySelector("#detail-media");
+const detailName = document.querySelector("#detail-name");
+const detailCategory = document.querySelector("#detail-category");
+const detailPrice = document.querySelector("#detail-price");
+const detailStock = document.querySelector("#detail-stock");
+const detailDescription = document.querySelector("#detail-description");
+const detailQuantity = document.querySelector("#detail-quantity");
+const detailAdd = document.querySelector("#detail-add");
+const detailPurchase = document.querySelector("#detail-purchase");
+const detailQuote = document.querySelector("#detail-quote");
+const detailFeedback = document.querySelector("#detail-feedback");
+const relatedGrid = document.querySelector("#related-grid");
 const categoryFilter = document.querySelector("#catalog-category");
 const catalogResults = document.querySelector("#catalog-results");
-const reloadProducts = document.querySelector("#reload-products");
+const showAllProducts = document.querySelector("#show-all-products");
 const cartCount = document.querySelector("#cart-count");
 const cartTotalPreview = document.querySelector("#cart-total-preview");
 const feedback = document.querySelector("#store-feedback");
@@ -21,6 +34,8 @@ const CHAVE_CARRINHO = "lojaJapaoCarrinho";
 
 let produtos = [];
 let carregandoProdutos = false;
+let mostrarTodosProdutos = false;
+let produtoAberto = null;
 let carrinho = carregarCarrinho();
 
 void aplicarConfiguracaoPublica();
@@ -145,7 +160,7 @@ function adicionarAoCarrinho(produto, quantidade) {
 
     if (novaQuantidade > produto.estoque) {
         setFeedback("Quantidade maior que o estoque disponivel.", "error");
-        return;
+        return false;
     }
 
     carrinho.set(produto.id, {
@@ -156,7 +171,9 @@ function adicionarAoCarrinho(produto, quantidade) {
     salvarCarrinho();
     setFeedback(`${produto.nome} adicionado ao carrinho.`, "success");
     renderizarProdutos();
+    if (produtoAberto?.id === produto.id) renderizarDetalhe(produto);
     abrirCarrinhoRapido();
+    return true;
 }
 
 function alterarQuantidade(produtoId, novaQuantidade) {
@@ -177,7 +194,105 @@ function alterarQuantidade(produtoId, novaQuantidade) {
 
     salvarCarrinho();
     renderizarProdutos();
+    if (produtoAberto?.id === produtoId) renderizarDetalhe(produtoAberto);
 }
+
+function urlProduto(produto) {
+    return "/loja?produto=" + encodeURIComponent(String(produto.id));
+}
+
+function urlCotacao(produto) {
+    return "/loja/solicitacao?produtoId=" + encodeURIComponent(String(produto.id)) +
+        "&produto=" + encodeURIComponent(produto.nome) +
+        "&descricao=" + encodeURIComponent("Tenho interesse neste produto com envio direto do Japao.");
+}
+
+function abrirProduto(produto, evento) {
+    evento?.preventDefault();
+    history.pushState({}, "", urlProduto(produto));
+    renderizarDetalhe(produto);
+    window.scrollTo(0, 0);
+    detailName.focus({ preventScroll: true });
+}
+
+function renderizarDetalhe(produto) {
+    if (produtoAberto?.id !== produto.id) {
+        detailFeedback.textContent = "";
+        detailFeedback.className = "feedback";
+    }
+    produtoAberto = produto;
+    document.querySelector(".hero").classList.add("hidden");
+    document.querySelector("#catalogo").classList.add("hidden");
+    detailPage.classList.remove("hidden");
+    detailName.textContent = produto.nome;
+    detailCategory.textContent = produto.categoria ? produto.categoriaNome : "Seleção da loja";
+    detailPrice.textContent = formatarMoeda(produto.preco);
+    detailDescription.textContent = produto.descricao?.trim() || "A loja ainda não adicionou uma descrição. Se precisar de detalhes, fale com o atendimento.";
+    detailMedia.replaceChildren();
+    if (produto.imagemUrl) {
+        const imagem = document.createElement("img");
+        imagem.src = produto.imagemUrl;
+        imagem.alt = produto.nome;
+        detailMedia.append(imagem);
+    } else {
+        detailMedia.textContent = produto.nome.slice(0, 2).toUpperCase();
+    }
+    const internacional = produtoEhInternacional(produto);
+    const disponivel = Math.max(0, produto.estoque - obterQuantidadeNoCarrinho(produto.id));
+    detailStock.textContent = internacional ? "Enviado direto do Japão. Valor final sob cotação." :
+        disponivel > 0 ? `${disponivel} disponíveis para adicionar` : "Indisponível para adicionar";
+    detailPurchase.classList.toggle("hidden", internacional);
+    detailQuote.classList.toggle("hidden", !internacional);
+    detailQuote.href = urlCotacao(produto);
+    detailQuantity.max = String(Math.max(1, disponivel));
+    detailQuantity.value = "1";
+    detailQuantity.disabled = disponivel === 0;
+    detailAdd.disabled = disponivel === 0;
+    const mesmaCategoria = produtos.filter(item => item.id !== produto.id && item.categoria === produto.categoria);
+    const relacionados = mesmaCategoria.length ? mesmaCategoria : produtos.filter(item => item.id !== produto.id);
+    document.querySelector("#related-title").textContent = mesmaCategoria.length ? "Produtos relacionados" : "Outros produtos da loja";
+    relatedGrid.replaceChildren(...relacionados.slice(0, 3).map(criarCardProduto));
+    document.querySelector(".detail-related").classList.toggle("hidden", relacionados.length === 0);
+    document.title = produto.nome + " | " + document.querySelector("[data-app-name]").textContent;
+}
+
+function mostrarVitrine() {
+    produtoAberto = null;
+    detailPage.classList.add("hidden");
+    document.querySelector(".hero").classList.remove("hidden");
+    document.querySelector("#catalogo").classList.remove("hidden");
+    document.title = document.querySelector("[data-app-name]").textContent;
+}
+
+function sincronizarTelaComUrl() {
+    const id = Number(new URLSearchParams(location.search).get("produto"));
+    const produto = Number.isSafeInteger(id) && id > 0 ? produtos.find(item => item.id === id) : null;
+    if (produto) renderizarDetalhe(produto);
+    else {
+        mostrarVitrine();
+        if (id > 0) setFeedback("Produto não encontrado no catálogo. Veja os itens disponíveis abaixo.", "error");
+    }
+}
+
+document.querySelector("#detail-back").addEventListener("click", evento => {
+    evento.preventDefault();
+    history.replaceState({}, "", "/loja");
+    mostrarVitrine();
+    window.scrollTo(0, 0);
+});
+detailAdd.addEventListener("click", () => {
+    if (!produtoAberto) return;
+    const quantidade = Number(detailQuantity.value);
+    if (!Number.isInteger(quantidade) || quantidade < 1) {
+        detailFeedback.textContent = "Informe uma quantidade válida.";
+        detailFeedback.className = "feedback error";
+        return;
+    }
+    const adicionado = adicionarAoCarrinho(produtoAberto, quantidade);
+    detailFeedback.textContent = adicionado ? "Produto adicionado ao carrinho." : "Confira a quantidade disponível.";
+    detailFeedback.className = adicionado ? "feedback success" : "feedback error";
+});
+window.addEventListener("popstate", sincronizarTelaComUrl);
 
 function criarItemCarrinhoRapido(item) {
     const { produto, quantidade } = item;
@@ -270,8 +385,11 @@ function criarCardProduto(produto) {
     const info = document.createElement("div");
     info.className = "product-meta";
 
-    const media = document.createElement("div");
+    const media = document.createElement("a");
     media.className = "product-media";
+    media.href = urlProduto(produto);
+    media.setAttribute("aria-label", "Ver detalhes de " + produto.nome);
+    media.addEventListener("click", evento => abrirProduto(produto, evento));
 
     if (produto.imagemUrl) {
         const imagem = document.createElement("img");
@@ -285,7 +403,11 @@ function criarCardProduto(produto) {
 
     const nome = document.createElement("h3");
     nome.className = "product-name";
-    nome.textContent = produto.nome;
+    const nomeLink = document.createElement("a");
+    nomeLink.href = urlProduto(produto);
+    nomeLink.textContent = produto.nome;
+    nomeLink.addEventListener("click", evento => abrirProduto(produto, evento));
+    nome.append(nomeLink);
 
     const preco = document.createElement("p");
     preco.className = "product-price";
@@ -319,13 +441,16 @@ function criarCardProduto(produto) {
 
         const solicitar = document.createElement("a");
         solicitar.className = "hero-button";
-        solicitar.href = "/loja/solicitacao?produtoId=" + encodeURIComponent(String(produto.id)) +
-            "&produto=" + encodeURIComponent(produto.nome) +
-            "&descricao=" + encodeURIComponent("Tenho interesse neste produto com envio direto do Japao.");
+        solicitar.href = urlCotacao(produto);
         solicitar.textContent = "Solicitar cotacao";
 
         actions.classList.add("product-actions-single");
-        actions.append(solicitar);
+        const detalhes = document.createElement("a");
+        detalhes.className = "product-detail-link";
+        detalhes.href = urlProduto(produto);
+        detalhes.textContent = "Ver detalhes";
+        detalhes.addEventListener("click", evento => abrirProduto(produto, evento));
+        actions.append(solicitar, detalhes);
         card.append(media, info, aviso, actions);
 
         return card;
@@ -356,7 +481,12 @@ function criarCardProduto(produto) {
         adicionarAoCarrinho(produto, quantidade);
     });
 
-    actions.append(input, button);
+    const detalhes = document.createElement("a");
+    detalhes.className = "product-detail-link";
+    detalhes.href = urlProduto(produto);
+    detalhes.textContent = "Ver detalhes";
+    detalhes.addEventListener("click", evento => abrirProduto(produto, evento));
+    actions.append(input, button, detalhes);
     card.append(media, info, actions);
 
     return card;
@@ -380,18 +510,21 @@ function renderizarProdutos() {
     const visiveis = categoryFilter.value
         ? produtos.filter(produto => produto.categoria === categoryFilter.value)
         : produtos;
-    catalogResults.textContent = visiveis.length === 1 ? "1 produto" : visiveis.length + " produtos";
+    const limitados = !categoryFilter.value && !mostrarTodosProdutos && visiveis.length > 3;
+    const exibidos = limitados ? visiveis.slice(0, 3) : visiveis;
+    catalogResults.textContent = limitados ? "Mostrando 3 de " + visiveis.length + " produtos" :
+        visiveis.length === 1 ? "1 produto" : visiveis.length + " produtos";
+    showAllProducts.classList.toggle("hidden", !limitados);
     if (visiveis.length === 0) {
         productsGrid.innerHTML = '<div class="empty-state">Nenhum produto disponível no momento.</div>';
         return;
     }
-    productsGrid.replaceChildren(...visiveis.map(criarCardProduto));
+    productsGrid.replaceChildren(...exibidos.map(criarCardProduto));
 }
 
 async function carregarProdutos() {
     if (carregandoProdutos) return;
     carregandoProdutos = true;
-    reloadProducts.disabled = true;
     productsGrid.setAttribute("aria-busy", "true");
     try {
         setFeedback("");
@@ -409,11 +542,11 @@ async function carregarProdutos() {
         atualizarCategorias();
         sincronizarCarrinhoComProdutos();
         renderizarProdutos();
+        sincronizarTelaComUrl();
     } catch (erro) {
         setFeedback(erro.message, "error");
     } finally {
         carregandoProdutos = false;
-        reloadProducts.disabled = false;
         productsGrid.removeAttribute("aria-busy");
     }
 }
@@ -423,12 +556,16 @@ categoryFilter.addEventListener("change", () => {
     renderizarProdutos();
 });
 
-reloadProducts.addEventListener("click", carregarProdutos);
+showAllProducts.addEventListener("click", () => {
+    mostrarTodosProdutos = true;
+    renderizarProdutos();
+});
 window.addEventListener("storage", () => {
     carrinho = carregarCarrinho();
     atualizarResumoCarrinho();
     renderizarCarrinhoRapido();
     renderizarProdutos();
+    if (produtoAberto) renderizarDetalhe(produtoAberto);
 });
 
 floatingCartButton.addEventListener("click", abrirCarrinhoRapido);
@@ -438,6 +575,7 @@ drawerClearCart.addEventListener("click", () => {
     carrinho.clear();
     salvarCarrinho();
     renderizarProdutos();
+    if (produtoAberto) renderizarDetalhe(produtoAberto);
     setFeedback("Carrinho limpo.");
 });
 

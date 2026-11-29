@@ -63,6 +63,13 @@ function textoOpcional(valor: unknown) {
     return texto === "" ? undefined : texto;
 }
 
+function validarDescricaoProduto(valor: unknown) {
+    if (valor !== undefined && valor !== null && (typeof valor !== "string" || valor.trim().length > 2000)) {
+        return "Descricao deve ser um texto de ate 2000 caracteres";
+    }
+    return undefined;
+}
+
 function obterCaminhoImagemProduto(imagemUrl: string | undefined) {
     if (!imagemUrl?.startsWith(PREFIXO_URL_UPLOAD_PRODUTOS)) {
         return undefined;
@@ -229,9 +236,9 @@ export async function buscarProdutoPorId(req: Request, res: Response) {
 }
 
 export async function cadastrarProduto(req: Request, res: Response) {
-    const { categoria, nome, preco, estoque, imagemUrl, publicadoNaLoja, tipoEnvio } = req.body;
+    const { categoria, descricao, nome, preco, estoque, imagemUrl, publicadoNaLoja, tipoEnvio } = req.body;
 
-    const erroValidacao = validarCategoriaProduto(categoria) || validarCriacaoProduto(nome, preco, estoque, imagemUrl, publicadoNaLoja, tipoEnvio) || validarMedidasProduto(req.body);
+    const erroValidacao = validarCategoriaProduto(categoria) || validarDescricaoProduto(descricao) || validarCriacaoProduto(nome, preco, estoque, imagemUrl, publicadoNaLoja, tipoEnvio) || validarMedidasProduto(req.body);
 
     if (erroValidacao) {
         return res.status(400).json({
@@ -241,7 +248,7 @@ export async function cadastrarProduto(req: Request, res: Response) {
 
     const produtoPublicado = typeof publicadoNaLoja === "boolean" ? publicadoNaLoja : true;
     const tipoEnvioProduto = tipoEnvio === "internacional_direto" ? "internacional_direto" : "nacional";
-    const novoProduto = await criarProduto(nome.trim(), preco, estoque, textoOpcional(imagemUrl), produtoPublicado, tipoEnvioProduto, extrairMedidasProduto(req.body), categoria);
+    const novoProduto = await criarProduto(nome.trim(), preco, estoque, textoOpcional(imagemUrl), produtoPublicado, tipoEnvioProduto, extrairMedidasProduto(req.body), categoria, textoOpcional(descricao) ?? null);
 
     return res.status(201).json(novoProduto);
 }
@@ -255,12 +262,12 @@ export async function atualizarProduto(req: Request, res: Response) {
         });
     }
 
-    const { categoria, nome, preco, estoque, imagemUrl, publicadoNaLoja, tipoEnvio } = req.body;
+    const { categoria, descricao, nome, preco, estoque, imagemUrl, publicadoNaLoja, tipoEnvio } = req.body;
 
     const erroCampos = validarAtualizacaoProduto(nome, preco, estoque, imagemUrl, publicadoNaLoja, tipoEnvio);
-    const somenteMedidas = (categoria !== undefined || camposMedidas.some(campo => req.body[campo] !== undefined)) &&
+    const somenteMedidas = (categoria !== undefined || descricao !== undefined || camposMedidas.some(campo => req.body[campo] !== undefined)) &&
         [nome, preco, estoque, imagemUrl, publicadoNaLoja, tipoEnvio].every(valor => valor === undefined);
-    const erroValidacao = validarCategoriaProduto(categoria) || (somenteMedidas ? undefined : erroCampos) || validarMedidasProduto(req.body);
+    const erroValidacao = validarCategoriaProduto(categoria) || validarDescricaoProduto(descricao) || (somenteMedidas ? undefined : erroCampos) || validarMedidasProduto(req.body);
 
     if (erroValidacao) {
         return res.status(400).json({
@@ -271,7 +278,7 @@ export async function atualizarProduto(req: Request, res: Response) {
     const nomeAtualizado = typeof nome === "string" ? nome.trim() : nome;
     const tipoEnvioAtualizado = tipoEnvio === "nacional" || tipoEnvio === "internacional_direto" ? tipoEnvio : undefined;
 
-    const produto = await atualizarProdutoPorId(id, nomeAtualizado, preco, estoque, textoOpcional(imagemUrl), publicadoNaLoja, tipoEnvioAtualizado, extrairMedidasProduto(req.body), categoria);
+    const produto = await atualizarProdutoPorId(id, nomeAtualizado, preco, estoque, textoOpcional(imagemUrl), publicadoNaLoja, tipoEnvioAtualizado, extrairMedidasProduto(req.body), categoria, descricao === undefined ? undefined : textoOpcional(descricao) ?? null);
 
     if (!produto) {
         return res.status(404).json({

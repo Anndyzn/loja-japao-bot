@@ -9,11 +9,12 @@ const sessaoSource = (await readFile(new URL('../public/loja/pedido-sessao.js', 
 const enderecoSource = (await readFile(new URL('../public/loja/endereco.js', import.meta.url), 'utf8')).replaceAll('export function ', 'function ').replaceAll('export const ', 'const ');
 const tentativaSource = (await readFile(new URL('../public/loja/checkout-tentativa.js', import.meta.url), 'utf8')).replaceAll('export function ', 'function ');
 const source = sessaoSource + enderecoSource + tentativaSource + (await readFile(new URL('../public/loja/carrinho.js', import.meta.url), 'utf8'))
-    .replace('import { aplicarConfiguracaoPublica } from "./configuracao.js";', 'const aplicarConfiguracaoPublica = () => Promise.resolve();')
+    .replace('import { aplicarConfiguracaoPublica } from "./configuracao.js";', 'const aplicarConfiguracaoPublica = () => Promise.resolve({});')
     .replace('import { salvarUltimoPedido, montarAtalhoUltimoPedido } from "./pedido-sessao.js";', '')
     .replace('import { instalarBuscaCep, camposEnderecoConta, enderecoCompleto } from "./endereco.js";', '')
     .replace('import { obterContaCliente } from "./conta-api.js";', '')
     .replace('import { criarTentativaCheckout } from "./checkout-tentativa.js";', '')
+    .replace('import { criarQuadroPagamento } from "./pagamento.js";', '')
     .replace('import { criarQuadroPix } from "./pix.js";', '');
 class Element {
     value = ''; textContent = ''; disabled = false; inert = false; children = []; events = new Map();
@@ -51,7 +52,7 @@ async function loja(handler = async () => json({subtotalProdutos: 20, opcoes: [o
         Option: class extends Element { constructor(label, value) { super(); this.textContent = label; this.value = value; } },
         FormData: class { constructor(form) { this.fields = Object.fromEntries(Object.entries(form.elements).map(([k,v]) => [k, v.value])); } get(k) { return this.fields[k]; } },
         localStorage: {getItem: k => storage.get(k), setItem: (k,v) => { conferir();storage.set(k,v); }},
-        sessionStorage: {getItem: k => { conferir();return sessao.get(k); }, setItem: (k,v) => { conferir();sessao.set(k,v); },removeItem:k=>{conferir();sessao.delete(k);}}, criarQuadroPix: () => undefined,
+        sessionStorage: {getItem: k => { conferir();return sessao.get(k); }, setItem: (k,v) => { conferir();sessao.set(k,v); },removeItem:k=>{conferir();sessao.delete(k);}}, criarQuadroPix: () => undefined, criarQuadroPagamento: () => undefined,
         setTimeout, clearTimeout, AbortController, crypto: webcrypto,
         fetch: async (path, options = {}) => {
             if (path.startsWith('/produtos')) return json({dados: [produto]});
@@ -142,15 +143,12 @@ const compraOk = async path => {
     if(path==='/fretes/cotacao') return json({subtotalProdutos:20,opcoes:[opcao()]});
     return json({id:42,total:38.75,subtotalProdutos:20,freteValor:18.75,status:'pendente'});
 };
-test('reabrir checkout preserva atalho do pedido e nao faz nova compra',async()=>{
+test('reabrir checkout depois da compra nao exibe atalho nem faz nova compra',async()=>{
     const l=await loja(compraOk);await l.calcular();await l.selecionar('cotacao');await l.finalizar();
-    assert.deepEqual(JSON.parse(l.sessao.get('lojaJapaoUltimoPedido')),{id:42});
-    const reaberta=await loja(compraOk,{storage:l.storage,sessao:l.sessao});
-    const atalho=reaberta.el('#ultimo-pedido');
-    assert.equal(atalho.children[1].children[0].href,'/loja/acompanhamento?pedido=42');
-    assert.equal(reaberta.calls.length,0);
-    await atalho.children[1].children[1].emit('click');
     assert.equal(l.sessao.has('lojaJapaoUltimoPedido'),false);
+    const reaberta=await loja(compraOk,{storage:l.storage,sessao:l.sessao});
+    assert.equal(reaberta.calls.length,0);
+    assert.equal(reaberta.el('#ultimo-pedido').children.length,0);
 });
 test('armazenamento bloqueado apos envio nao transforma pedido criado em falha nem duplica compra',async()=>{
     const l=await loja(async path=>{const resposta=await compraOk(path);if(path==='/checkout')l.bloquearArmazenamento();return resposta;});await l.calcular();await l.selecionar('cotacao');

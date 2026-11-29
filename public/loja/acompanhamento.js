@@ -1,5 +1,4 @@
 import { contaApi, exigirContaNaPagina, urlLoginPara } from "./conta-api.js";
-import { lerUltimoPedido, salvarUltimoPedido, montarAtalhoUltimoPedido } from "./pedido-sessao.js";
 import { aplicarConfiguracaoPublica } from "./configuracao.js";
 import { criarQuadroPagamento } from "./pagamento.js";
 
@@ -14,17 +13,6 @@ const pedidoIdInput = document.querySelector("#pedido-id");
 const trackingResult = document.querySelector("#tracking-result");
 const trackingFeedback = document.querySelector("#tracking-feedback");
 let consultaAcompanhamento = 0;
-function atualizarAtalhoPedido() {
-    montarAtalhoUltimoPedido(document.querySelector("#ultimo-pedido"), () => {
-        consultaAcompanhamento++;
-        pedidoIdInput.value = "";
-        trackingResult.replaceChildren();
-        trackingResult.classList.add("hidden");
-        document.querySelector("#ultimo-pedido-detalhes").classList.add("hidden");
-        setFeedback("Atalho removido. Seu pedido continua registrado na loja.");
-    });
-    document.querySelector("#ultimo-pedido-detalhes").classList.toggle("hidden", document.querySelector("#ultimo-pedido").classList.contains("hidden"));
-}
 
 const etapas = [
     {
@@ -202,6 +190,89 @@ function criarResumoValoresPedido(pedido) {
     return valores;
 }
 
+function criarProximaOrientacao(pedido) {
+    const quadro = document.createElement("section");
+    quadro.className = "tracking-next-step";
+    const titulo = document.createElement("h3");
+    titulo.textContent = "O que acontece agora?";
+    const descricao = document.createElement("p");
+    if (pedido.status === "cancelado") {
+        descricao.textContent = "Este pedido foi cancelado. Se precisar de ajuda, fale com a loja.";
+    } else if (pedido.status === "enviado") {
+        descricao.textContent = pedido.rastreio?.codigo
+            ? "Seu pedido foi enviado. Use o codigo de rastreio abaixo para acompanhar a entrega."
+            : "Seu pedido foi enviado. O codigo de rastreio ainda nao foi informado; consulte novamente mais tarde.";
+    } else if (pedido.status === "pago") {
+        descricao.textContent = "Pagamento confirmado. A loja esta preparando o envio; o rastreio aparecera aqui quando for informado.";
+    } else if (pedido.mercadoPago?.revisao) {
+        descricao.textContent = "O pagamento esta em revisao. Fale com a loja antes de tentar pagar novamente.";
+    } else if (pedido.mercadoPago?.iniciada && !pedido.mercadoPago?.disponivel) {
+        descricao.textContent = "A consulta ao pagamento esta indisponivel no momento. Nao faca outro pagamento; fale com a loja se precisar de ajuda.";
+    } else if (pedido.mercadoPago?.disponivel) {
+        descricao.textContent = "Use o botao de pagamento abaixo. Depois, volte a esta pagina para conferir a confirmacao.";
+    } else {
+        descricao.textContent = "Confira o valor e a chave Pix abaixo. Depois de pagar, aguarde a confirmacao da loja nesta pagina.";
+    }
+    quadro.append(titulo, descricao);
+    return quadro;
+}
+
+function criarAtendimentoPedido(pedido) {
+    const secao = document.createElement("section");
+    secao.className = "tracking-card tracking-help";
+    const titulo = document.createElement("h3");
+    titulo.textContent = "Precisa cancelar ou devolver?";
+    const explicacao = document.createElement("p");
+    explicacao.textContent = "Envie sua solicitacao aqui. O pedido e o pagamento nao mudam automaticamente. Acompanhe a resposta nesta pagina.";
+    secao.append(titulo, explicacao);
+    const solicitacoes = Array.isArray(pedido.solicitacoesPosVenda) ? pedido.solicitacoesPosVenda : [];
+    const tipos = { cancelamento: "Cancelamento", devolucao: "Devolução", problema: "Problema com o produto" };
+    const estados = { aberta: "Recebida", em_atendimento: "Em atendimento", encerrada: "Atendimento encerrado" };
+    for (const item of solicitacoes) {
+        const linha = document.createElement("p");
+        linha.textContent = (tipos[item.tipo] || item.tipo) + " · " + (estados[item.status] || item.status) + " · " + formatarData(item.criadoEm);
+        secao.append(linha);
+        if (item.resolucao) {
+            const resposta = document.createElement("p");
+            resposta.textContent = "Resposta da loja: " + item.resolucao;
+            secao.append(resposta);
+        }
+    }
+    if (solicitacoes.some(item => item.status !== "encerrada")) return secao;
+    const form = document.createElement("form");
+    form.className = "tracking-help-form";
+    const rotuloTipo = document.createElement("label");
+    rotuloTipo.textContent = "O que aconteceu?";
+    const tipo = document.createElement("select");
+    tipo.required = true;
+    for (const [valor, texto] of Object.entries(tipos)) {
+        const opcao = document.createElement("option"); opcao.value = valor; opcao.textContent = texto; tipo.append(opcao);
+    }
+    tipo.value = pedido.status === "enviado" ? "devolucao" : "cancelamento";
+    rotuloTipo.append(tipo);
+    const rotuloMensagem = document.createElement("label");
+    rotuloMensagem.textContent = "Mensagem (opcional)";
+    const mensagem = document.createElement("textarea");
+    mensagem.maxLength = 500; mensagem.rows = 3; mensagem.placeholder = "Se quiser, explique o motivo.";
+    rotuloMensagem.append(mensagem);
+    const enviar = document.createElement("button");
+    enviar.type = "submit"; enviar.className = "hero-button"; enviar.textContent = "Enviar solicitação";
+    const aviso = document.createElement("p"); aviso.setAttribute("role", "status");
+    form.append(rotuloTipo, rotuloMensagem, enviar, aviso);
+    form.addEventListener("submit", async evento => {
+        evento.preventDefault(); enviar.disabled = true; aviso.textContent = "Enviando...";
+        try {
+            await contaApi("/pedidos/" + pedido.pedidoId + "/pos-venda", { tipo: tipo.value, descricao: mensagem.value });
+            await buscarPedido(pedido.pedidoId);
+        } catch (erro) {
+            aviso.textContent = erro.message;
+            enviar.disabled = false;
+        }
+    });
+    secao.append(form);
+    return secao;
+}
+
 function renderizarPedido(pedido) {
     const indiceAtual = obterIndiceStatus(pedido.status);
     const pedidoCancelado = pedido.status === "cancelado";
@@ -245,7 +316,8 @@ function renderizarPedido(pedido) {
     pagamento.className = "tracking-card";
     const rotuloPagamento = document.createElement("p"); rotuloPagamento.className = "eyebrow"; rotuloPagamento.textContent = "Pagamento";
     const tituloPagamento = document.createElement("h3");
-    tituloPagamento.textContent = pedido.pagamento.status === "aprovado" ? "Pagamento confirmado" : pedidoCancelado ? "Pedido cancelado" : "Aguardando confirmação";
+    tituloPagamento.textContent = pedido.pagamento.status === "reembolsado" ? "Pagamento reembolsado" :
+        pedido.pagamento.status === "aprovado" ? "Pagamento confirmado" : pedidoCancelado ? "Pedido cancelado" : "Aguardando confirmação";
     const metodoPagamento = document.createElement("p");
     metodoPagamento.textContent = pedido.pagamento.metodo ? "Forma de pagamento: " + pedido.pagamento.metodo : pedidoCancelado ? "Consulte a loja se precisar de ajuda com o pagamento." : "A loja confirmará o recebimento do pagamento.";
     pagamento.append(rotuloPagamento, tituloPagamento, metodoPagamento);
@@ -317,13 +389,10 @@ function renderizarPedido(pedido) {
     }
 
     if (Array.isArray(pedido.historico) && pedido.historico.length > 0) {
-        const historico = document.createElement("article");
+        const historico = document.createElement("details");
         historico.className = "tracking-card tracking-history";
-        const tituloHistorico = document.createElement("div");
-        tituloHistorico.innerHTML = `
-            <p class="eyebrow">Historico</p>
-            <h3>Linha do tempo</h3>
-        `;
+        const tituloHistorico = document.createElement("summary");
+        tituloHistorico.textContent = "Historico do pedido (" + pedido.historico.length + ")";
         const listaHistorico = document.createElement("div");
         listaHistorico.className = "tracking-history-list";
 
@@ -337,7 +406,7 @@ function renderizarPedido(pedido) {
         detalhes.append(historico);
     }
 
-    trackingResult.append(resumo, status, detalhes);
+    trackingResult.append(resumo, status, criarProximaOrientacao(pedido), detalhes, criarAtendimentoPedido(pedido));
 }
 
 async function buscarPedido(pedidoId) {
@@ -355,8 +424,6 @@ async function buscarPedido(pedidoId) {
         }
         if (consulta !== consultaAcompanhamento) return;
         renderizarPedido(pedido);
-        salvarUltimoPedido(pedidoId);
-        atualizarAtalhoPedido();
         setFeedback("Pedido encontrado.", "success");
     } catch (erro) {
         if (consulta === consultaAcompanhamento) {
@@ -385,14 +452,11 @@ trackingForm.addEventListener("submit", async (evento) => {
 });
 
 const pedidoUrl = new URLSearchParams(window.location.search).get("pedido");
-const ultimoPedido = lerUltimoPedido();
 if (contaAcompanhamento) {
     trackingForm.classList.remove("hidden");
-    atualizarAtalhoPedido();
 }
-// Um link para outro pedido prevalece sobre o atalho salvo.
-if (contaAcompanhamento && (pedidoUrl !== null || ultimoPedido)) {
-    pedidoIdInput.value = pedidoUrl ?? String(ultimoPedido.id);
+if (contaAcompanhamento && pedidoUrl !== null) {
+    pedidoIdInput.value = pedidoUrl;
     trackingForm.requestSubmit();
 }
 

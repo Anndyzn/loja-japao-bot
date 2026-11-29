@@ -1,5 +1,6 @@
 import type { Cliente } from "../../generated/prisma/client.js";
 import { prisma } from "../lib/prisma.js";
+import { normalizarTelefoneCliente, telefonePertenceAOutroCliente } from "../utils/telefone-cliente.js";
 
 type FiltrosClientes = {
     nome?: string | undefined;
@@ -147,31 +148,44 @@ function tratarConflitoCpf(erro: unknown): never {
     throw erro;
 }
 
+function conflitoTelefone(): never {
+    throw Object.assign(new Error("Telefone ja cadastrado em outro cliente. Confira o numero antes de continuar."), { status: 409 });
+}
+
 export async function criarCliente(dados: DadosCriacaoCliente): Promise<ResultadoCriacaoCliente> {
     try {
         return await prisma.$transaction(async tx => {
+            const telefone = normalizarTelefoneCliente(dados.telefone);
+            const existente = dados.cpf ? await tx.cliente.findUnique({ where: { cpf: dados.cpf } }) : null;
+            if (normalizarTelefoneCliente(existente?.telefone ?? "") !== telefone
+                && await telefonePertenceAOutroCliente(tx, telefone, existente?.id)) conflitoTelefone();
             if (dados.cpf) {
                 await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${"cadastro-cpf:" + dados.cpf}))::text`;
-                const existente = await tx.cliente.findUnique({ where: { cpf: dados.cpf } });
-                if (existente) {
-                    const atualizado = await tx.cliente.update({ where: { id: existente.id }, data: montarDadosCliente(dados) });
+                const atual = await tx.cliente.findUnique({ where: { cpf: dados.cpf } });
+                if (atual) {
+                    if (normalizarTelefoneCliente(atual.telefone) !== telefone
+                        && await telefonePertenceAOutroCliente(tx, telefone, atual.id)) conflitoTelefone();
+                    const atualizado = await tx.cliente.update({ where: { id: atual.id }, data: { ...montarDadosCliente(dados), telefone } });
                     return { cliente: formatarCliente(atualizado), criado: false };
                 }
             }
-            // Sem CPF, o admin deve escolher explicitamente um cadastro existente.
-            // Compartilhar telefone nunca autoriza sobrescrever outro cliente.
-            const novo = await tx.cliente.create({ data: dados });
+            const novo = await tx.cliente.create({ data: { ...dados, telefone } });
             return { cliente: formatarCliente(novo), criado: true };
         });
     } catch (erro) { return tratarConflitoCpf(erro); }
 }
 
 export async function atualizarClientePorId(id: number, dados: DadosCliente) {
-    const clienteExiste = await prisma.cliente.findUnique({ where: { id } });
-    if (!clienteExiste) return undefined;
     try {
-        const atualizado = await prisma.cliente.update({ where: { id }, data: montarDadosCliente(dados) });
-        return formatarCliente(atualizado);
+        return await prisma.$transaction(async tx => {
+            const clienteExiste = await tx.cliente.findUnique({ where: { id } });
+            if (!clienteExiste) return undefined;
+            const telefone = dados.telefone ? normalizarTelefoneCliente(dados.telefone) : undefined;
+            if (telefone && telefone !== normalizarTelefoneCliente(clienteExiste.telefone)
+                && await telefonePertenceAOutroCliente(tx, telefone, id)) conflitoTelefone();
+            const atualizado = await tx.cliente.update({ where: { id }, data: { ...montarDadosCliente(dados), ...(telefone ? { telefone } : {}) } });
+            return formatarCliente(atualizado);
+        });
     } catch (erro) { return tratarConflitoCpf(erro); }
 }
 

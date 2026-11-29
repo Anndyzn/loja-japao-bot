@@ -47,7 +47,7 @@ test('fila aplica prioridade antes de paginar e desempata por ID',async()=>{
     const {body}=await listar({precisaAcao:'true',limite:'50'});
     assert.equal(body.total,35);
     assert.equal(body.dados[0].id,85);assert.equal(body.dados[25].id,91);assert.equal(body.dados[31].id,95);
-    assert.deepEqual(body.resumo.acoes,{pix:25,rastreio:6,envio:4});
+    assert.deepEqual(body.resumo.acoes,{pix:25,rastreio:6,envio:4,pos_venda:0});
 });
 test('filtros combinam cliente, status, acao e busca parcial normalizada',async()=>{
     const {body}=await listar({acao:'rastreio',status:'pago',busca:'joao'},1);
@@ -83,6 +83,26 @@ test('espera pelo Pix filtra antes de paginar e ordena os mais antigos primeiro'
     assert.deepEqual(montarListagemPedidos(lista, 2, 2, false, undefined, 24, agora).dados.map(p => p.id), [2]);
     const viaApi = (await listar({ esperaPixHoras: '24', limite: '10' })).body;
     assert.equal(viaApi.total, 25); assert.ok(viaApi.dados.every(p => p.status === 'pendente'));
+});
+
+test('pagamento Mercado Pago de teste confirmado nao entra na fila de envio', async () => {
+    const { montarListagemPedidos } = await import('../src/utils/listagem-pedidos.ts');
+    const pedidoTeste = {...registros[90], id: 201, status: 'pago', pagamentoMercadoPagoIniciado: true};
+    const pedidoManual = {...registros[90], id: 202, status: 'pago', pagamentoMercadoPagoIniciado: false};
+    const fila = montarListagemPedidos([pedidoTeste, pedidoManual], 1, 10, true);
+    assert.deepEqual(fila.dados.map(pedido => pedido.id), [202]);
+    assert.equal(fila.resumo.acoes.rastreio, 1);
+    assert.equal(montarListagemPedidos([pedidoTeste, pedidoManual], 1, 10, false).total, 2);
+});
+
+test('pos-venda entra na fila com prioridade inclusive em pedido enviado', async () => {
+    const { montarListagemPedidos } = await import('../src/utils/listagem-pedidos.ts');
+    const enviado = { ...registros[0], id: 200, status: 'enviado', posVendaPendente: true };
+    const pendente = { ...registros[80], id: 201 };
+    const resultado = montarListagemPedidos([pendente, enviado], 1, 10, true);
+    assert.deepEqual(resultado.dados.map(p => p.id), [200, 201]);
+    assert.equal(resultado.resumo.acoes.pos_venda, 1);
+    assert.deepEqual(montarListagemPedidos([pendente, enviado], 1, 10, true, 'pos_venda').dados.map(p => p.id), [200]);
 });
 
 const source=await readFile(new URL('../public/admin/app.js',import.meta.url),'utf8');

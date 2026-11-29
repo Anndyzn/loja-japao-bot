@@ -4,6 +4,7 @@ import type { Prisma, StatusPedido, TipoEnvioPedido } from "../../generated/pris
 import { prisma } from "../lib/prisma.js";
 import { validarCotacaoFrete, ErroFrete } from "./fretes.service.js";
 import { bloquearPedido, bloquearProduto } from "../utils/bloqueios.js";
+import { normalizarTelefoneCliente, telefonePertenceAOutroCliente } from "../utils/telefone-cliente.js";
 
 export type { StatusPedido } from "../../generated/prisma/client.js";
 
@@ -72,6 +73,9 @@ export type PedidoResposta = {
     historico?: HistoricoPedidoResposta[];
     total: number;
     status: StatusPedido;
+    pagamentoMercadoPagoIniciado?: boolean;
+    pagamentoMercadoPagoEmRevisao?: boolean;
+    posVendaPendente?: boolean;
     observacao?: string;
     enderecoEntrega?: EnderecoEntregaResposta;
     transportadora: string | null;
@@ -94,6 +98,8 @@ type PedidoComItens = {
     clienteId: number;
     total: unknown;
     status: StatusPedido;
+    cobrancaMercadoPago?: { revisao: boolean } | null;
+    solicitacoesPosVenda?: Array<{ id: number }>;
     observacao: string | null;
     entregaCpf: string | null;
     entregaNome: string | null;
@@ -252,6 +258,13 @@ function formatarPedido(pedido: PedidoComItens): PedidoResposta {
         tipoEnvio: pedido.tipoEnvio,
         clienteCienteTaxasImportacao: pedido.clienteCienteTaxasImportacao,
         status: pedido.status,
+        ...(pedido.cobrancaMercadoPago !== undefined ? {
+            pagamentoMercadoPagoIniciado: pedido.cobrancaMercadoPago !== null,
+            pagamentoMercadoPagoEmRevisao: pedido.cobrancaMercadoPago?.revisao ?? false
+        } : {}),
+        ...(pedido.solicitacoesPosVenda !== undefined ? {
+            posVendaPendente: pedido.solicitacoesPosVenda.length > 0
+        } : {}),
         transportadora: pedido.transportadora,
         codigoRastreio: pedido.codigoRastreio,
         criadoEm: pedido.criadoEm.toISOString()
@@ -360,6 +373,13 @@ function agruparItensPorProduto(itensEntrada: ItemPedidoEntrada[]) {
 }
 
 const includeItensPedido = {
+    cobrancaMercadoPago: {
+        select: { revisao: true }
+    },
+    solicitacoesPosVenda: {
+        where: { status: { not: "encerrada" } },
+        select: { id: true }, take: 1
+    },
     itens: {
         orderBy: {
             id: "asc"
@@ -513,6 +533,12 @@ export async function criarPedidoDaConta(
     try {
         return await prisma.$transaction(async tx => {
             // O identificador vem da sessao validada no servidor, nunca do formulario.
+            const telefoneAtual = await tx.cliente.findUnique({ where: { id: clienteId }, select: { telefone: true } });
+            if (enderecoEntrega === "principal" && telefoneAtual
+                && normalizarTelefoneCliente(telefoneAtual.telefone) !== normalizarTelefoneCliente(dadosCliente.telefone)
+                && await telefonePertenceAOutroCliente(tx, dadosCliente.telefone, clienteId)) {
+                throw new ErroCheckout("Este telefone ja pertence a outro cadastro. Confira o numero ou fale com o atendimento.", 409);
+            }
             await tx.$queryRaw`SELECT id FROM "Cliente" WHERE id = ${clienteId} FOR UPDATE`;
             const conta = await tx.contaCliente.findUnique({ where: { clienteId } });
             if (!conta?.senhaHash) throw new ErroCheckout("Entre na sua conta para continuar");
@@ -534,7 +560,7 @@ export async function criarPedidoDaConta(
                 throw new ErroCheckout("O CPF deve ser o mesmo da sua conta. Para corrigir o cadastro, fale com o atendimento.");
             }
             if (enderecoEntrega === "principal") await tx.cliente.update({ where: { id: clienteId }, data: {
-                ...dadosCliente, email: conta.email,
+                ...dadosCliente, telefone: normalizarTelefoneCliente(dadosCliente.telefone), email: conta.email,
                 complemento: dadosCliente.complemento ?? null, referencia: dadosCliente.referencia ?? null
             } });
             // Outro destino pertence apenas ao pedido. Completa CPF legado sem trocar o endereco principal.
@@ -788,7 +814,8 @@ async function criarPedidoNaTransacao(
 
 export async function atualizarStatusPedidoPorId(
     id: number,
-    status: StatusPedido
+    status: StatusPedido,
+    cancelamentoMpConfirmado = false
 ): Promise<ResultadoAtualizacaoStatusPedido> {
     return await prisma.$transaction(async (tx) => {
         await bloquearPedido(tx, id);
@@ -811,8 +838,10 @@ export async function atualizarStatusPedidoPorId(
 
         const cobrancaMp = await tx.cobrancaMercadoPago.findUnique({ where: { pedidoId: id } });
         if (cobrancaMp && status === "enviado") return { mensagemErro: "Pagamento Mercado Pago de TESTE: nao enviar mercadoria real." };
-        if (cobrancaMp && status === "cancelado" && cobrancaMp.status !== "canceled")
-            return { mensagemErro: "Cancele a cobranca no Mercado Pago e atualize o pagamento no acompanhamento antes de cancelar o pedido." };
+        if (cobrancaMp && status === "cancelado" && (!cancelamentoMpConfirmado || cobrancaMp.revisao ||
+            !["canceled", "failed"].includes(cobrancaMp.status) ||
+            await tx.pagamento.count({ where: { pedidoId: id } }) > 0))
+            return { mensagemErro: "O cancelamento Mercado Pago exige confirmar que nenhuma cobranca foi paga." };
 
         // Repetir cancelamento ou envio nao repete estoque nem historico.
         if (pedido.status === status) return { pedido: formatarPedido(pedido) };

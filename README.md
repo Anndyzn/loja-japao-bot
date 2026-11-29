@@ -48,6 +48,7 @@ As variaveis principais sao:
 NODE_ENV=development
 PORT=3000
 APP_NOME="HK Nippon store"
+LOJA_CONTATO_EMAIL="enviatudojapao@gmail.com"
 LOJA_HERO_ETIQUETA="Importados do Japao"
 LOJA_HERO_TITULO="Doces, presentes e achadinhos japoneses"
 LOJA_HERO_DESCRICAO="Produtos selecionados para montar seu pedido com calma e finalizar em uma tela separada."
@@ -78,6 +79,8 @@ AUTH_TOKEN_SECRET="gere-um-segredo-com-npm-run-gerar-segredo"
 `APP_NOME` define o nome exibido no admin, na loja publica e em mensagens de
 WhatsApp geradas pelo sistema. Para adaptar para outro cliente, troque esse
 valor no `.env` local ou no ambiente de producao.
+`LOJA_CONTATO_EMAIL` e publico: aparece em Privacidade e Atendimento e deve ser
+configurado explicitamente em producao. Nao use um e-mail que nao queira divulgar.
 `LOJA_HERO_ETIQUETA`, `LOJA_HERO_TITULO`, `LOJA_HERO_DESCRICAO` e
 `LOJA_HERO_IMAGEM_URL` controlam o conteudo principal da vitrine publica.
 Use uma URL local iniciada com `/` ou uma URL `https://`.
@@ -326,13 +329,32 @@ checkout.
 
 Toda resposta tambem recebe `X-Request-Id`. Esse identificador ajuda a ligar um
 erro visto no navegador ou cliente HTTP com o log correspondente no servidor.
-Quando `LOG_REQUESTS=true`, cada requisicao registra metodo, caminho, status,
-tempo de resposta e `requestId` no terminal.
+Quando `LOG_REQUESTS=true`, cada requisicao registra metodo, caminho sem
+parametros da URL, status, tempo de resposta e `requestId` no terminal.
 
 ## Checklist Antes de Publicar
 
 Use este checklist para saber se o projeto ja esta pronto para uma primeira
 versao online:
+
+### Privacidade e informacoes ao consumidor
+
+- As paginas `/loja/privacidade` e `/loja/atendimento` mostram uso dos dados,
+  contato, compra e devolucoes. O cadastro e o checkout apontam para elas.
+  Confira o texto e o canal com os dados reais antes da publicacao.
+- No cadastro, o cliente marca que leu as informacoes de privacidade e
+  atendimento antes de criar a conta. Isso e ciencia da informacao exibida,
+  nao autorizacao para marketing nem consentimento geral para usar os dados.
+- Ainda falta identificar publicamente o vendedor e disponibilizar endereco
+  fisico e CPF/CNPJ, conforme o caso. Esses dados nao foram adicionados porque
+  a decisao de publica-los ficou para depois. Essa pendencia bloqueia a abertura
+  da loja ao publico.
+- Definir como receber e responder pedidos de acesso, correcao e eliminacao de
+  dados, respeitando a guarda necessaria de pedidos e obrigacoes legais.
+- Limitar acesso ao banco e aos backups, definir retencao e testar restauracao.
+  O log da API registra o caminho sem parametros de consulta da URL.
+- O cookie de sessao serve para manter o cliente autenticado. Se forem
+  adicionados analiticos ou publicidade, revisar o uso de cookies e a base legal.
 
 ### Obrigatorio para colocar no ar
 
@@ -396,6 +418,9 @@ npm run db:studio    abre o Prisma Studio
 ## Fluxo Principal
 
 1. Cliente cria sua conta ou entra com e-mail e senha em `/loja/conta`.
+   Novas senhas e senhas redefinidas exigem 8 a 128 caracteres, uma letra
+   maiuscula, um numero e um simbolo. O login aceita senhas antigas sem exigir
+   troca imediata.
 2. Escolhe produtos e informa o endereco no carrinho.
 3. Checkout cria o pedido na conta autenticada, sem receber `clienteId` do navegador.
 4. Admin confirma o recebimento do Pix para registrar o pagamento e marcar o pedido como pago.
@@ -654,7 +679,9 @@ Content-Type: application/json
 
 Se o CPF informado ja existir, esta rota administrativa reaproveita o cadastro,
 atualiza seus dados e retorna `200`. Um CPF novo cria um cliente e retorna `201`.
-Sem CPF, cria um novo registro: telefone compartilhado nao identifica a pessoa.
+Sem CPF, cria um novo registro, desde que o telefone ainda nao pertença a outro cliente.
+O telefone com DDD deve ser exclusivo entre cadastros, inclusive quando digitado com pontuacao ou +55.
+Cadastros antigos duplicados precisam de revisao manual; o sistema nao os mescla automaticamente.
 Para completar um cliente antigo sem CPF, selecione o cadastro e use PATCH /clientes/:id. A resposta de cadastro tambem traz `criadoAgora`, que sera `true` quando
 criou um cliente novo e `false` quando reaproveitou um cliente existente.
 
@@ -941,7 +968,7 @@ Teste manual:
 3. Compre duas vezes, mudando o endereco na segunda compra.
 4. No admin, confira que ambas usam o mesmo cliente e que o primeiro pedido manteve o endereco.
 5. Saia e entre novamente; confira que os pedidos continuam disponiveis.
-6. Mesmo CPF ou e-mail de login deve impedir outra conta. CPFs e e-mails diferentes podem compartilhar telefone.
+6. Mesmo CPF, telefone ou e-mail de login deve impedir outra conta.
 7. Em outra conta, tente consultar o numero do primeiro pedido: nao deve retornar seus dados.
 8. Confira Pix, frete e estoque como no fluxo anterior.
 
@@ -1044,10 +1071,11 @@ Requer token admin.
 GET /dashboard/resumo
 ```
 
-No painel, o dashboard foi pensado como central de trabalho: cards principais
-no topo, fila de acoes abaixo e atalhos para as telas mais usadas. O atalho
-Pedidos ativos abre pedidos pendentes/pagos; Finalizados abre enviados e
-cancelados. Isso evita misturar trabalho do dia com historico.
+No painel, o dashboard mostra as tarefas do atendimento: pagamentos pendentes,
+pedidos sem rastreio, pedidos prontos para envio e solicitacoes abertas. Cada
+cartao abre a lista correspondente. A fila destaca primeiro pagamentos
+pendentes ha mais de 24 horas, depois rastreio, envio e pendencias recentes. Tambem ha
+uma lista de produtos com estoque baixo. Os totais vem do backend.
 
 ## WhatsApp
 
@@ -1162,7 +1190,7 @@ informado, ele tem prioridade sobre o ciclo.
 A resposta inclui dados, pagina, limite, total, totalPaginas e resumo dos
 resultados filtrados (valor total, status e acoes). O resumo nao se limita
 a pagina visivel. Sem resultados, dados fica vazio e totalPaginas e zero.
-Filtros de acao ordenam por Pix, rastreio e envio, depois pelos pedidos mais
+Filtros de acao ordenam por pagamento pendente, rastreio e envio, depois pelos pedidos mais
 recentes, com desempate por ID. Combinacoes sem correspondencia retornam vazio.
 
 O admin permite navegar por Anterior/Proxima e escolher 10, 20 ou 50 pedidos.
@@ -1418,27 +1446,17 @@ pendentes com npm run db:deploy. O comando de backup nao executa restauracoes.
 
 Teste automatizado da integridade: node --test tests/backup.test.mjs.
 
-### Retomar o ultimo pedido na loja
+### Consultar pedidos na loja
 
-Depois de criar um pedido ou consulta-lo com a conta autenticada, o carrinho e o
-acompanhamento mostram um atalho para o ultimo pedido da sessao. Atualizar a
-pagina preserva o atalho. O acompanhamento consulta a API novamente para mostrar
-Pix, pagamento e rastreio atuais; nenhum status ou endereco fica salvo nesse atalho.
+O cliente encontra os pedidos em Minha conta e abre cada um para acompanhar
+pagamento e entrega. Tambem pode informar o numero no acompanhamento ou usar um
+link direto com `?pedido=ID`. O carrinho e o acompanhamento nao mostram mais o
+atalho do ultimo pedido. A tela do pedido informa a proxima etapa e deixa o
+historico recolhido ate o cliente abrir.
 
-A referencia (somente o numero) fica em sessionStorage, restrita a sessao da aba,
-e nao e sincronizada com outros computadores. Nao substitui guardar o numero do
-pedido. Um link explicito para outro pedido prevalece sobre a referencia salva e
-exige a conta proprietaria do pedido. Remover atalho remove o atalho e, no
-acompanhamento, limpa o resultado, sem cancelar ou apagar o pedido da loja.
-
-Se o navegador bloquear o armazenamento, a consulta manual continua funcionando.
-Uma compra ja criada continua sendo mostrada como concluida, com orientacao para
-anotar o numero e nao refazer a compra.
-
-Teste manual: finalize uma compra de teste, atualize o carrinho e abra o atalho.
-Confirme o Pix no admin e consulte novamente para conferir o novo status. Use
-Remover atalho e verifique que o resultado e limpo. O pedido continua em Minha conta.
-Nenhuma transferencia real e necessaria.
+Teste manual: entre na conta, abra um pedido em Minha conta e confira a etapa
+atual no acompanhamento. Abra a pagina de acompanhamento sem numero e confirme
+que nenhum pedido aparece automaticamente.
 Testes: npm run test:checkout e node --test tests/acompanhamento-sessao.test.mjs.
 
 ### CPF e nome completo
@@ -1534,8 +1552,8 @@ Pedidos, Solicitacoes, Pagamentos e Clientes mostram contadores de novos registr
 GET /dashboard/novidades exige token admin e retorna apenas contagens/ultimo ID.
 A consulta roda a cada 30 segundos enquanto o painel esta visivel, ao trocar de
 secao ou clicar em Atualizar. Nao envia notificacoes externas nem usa servico pago.
-O botao Marcar novidades desta secao como vistas confirma a leitura; nao muda
-status nem conclui atendimento. Confira filtros/paginacao antes de marcar.
+O contador da secao some automaticamente quando a lista abre com sucesso. Isso
+registra apenas a visualizacao; nao muda status nem conclui atendimento.
 Os marcadores ficam no navegador, separados por admin. Em outro navegador ou
 na primeira utilizacao, os registros existentes aparecem como novos. Alteracoes
 de registros existentes nao contam como novas chegadas. A fila do Dashboard
@@ -1563,13 +1581,13 @@ A lista tem atualizar, estados vazio/erro e paginacao; logout descarta respostas
 atrasadas. Teste: node --test tests/conta-solicitacoes.test.mjs e npm run test:consistencia.
 
 
-### Espera pelo Pix e loja no celular
+### Espera pelo pagamento e loja no celular
 
-- Admin > Pedidos mostra há quanto tempo cada pedido aguarda Pix. Após 24 horas, recebe o aviso “Revisar pagamento”, sem vencimento ou cancelamento automático.
-- O filtro “Aguardando Pix há” aceita 12, 24, 48 ou 72 horas, aplica a seleção antes da paginação e traz os mais antigos primeiro. O admin confere o recebimento antes de confirmar ou cancelar manualmente.
+- Admin > Pedidos mostra há quanto tempo cada pedido aguarda pagamento. Após 24 horas, recebe o aviso “Revisar pagamento”, sem vencimento ou cancelamento automático.
+- O filtro “Aguardando pagamento há” aceita 12, 24, 48 ou 72 horas, aplica a seleção antes da paginação e traz os mais antigos primeiro. Confirme Pix manual apenas para pedidos sem cobrança iniciada no Mercado Pago.
 - A loja no celular tem navegação inferior (Loja, Pedidos, Solicitar, Conta e Carrinho), banner compacto, catálogo em duas colunas a partir de 360px e resumo do carrinho acima da navegação.
 - Conta, solicitação, acompanhamento e checkout usam botões maiores, campos legíveis e espaço para a navegação inferior. No computador, a navegação existente continua disponível.
-- Teste manual: no celular, adicionar produto, ajustar quantidade, finalizar o fluxo por etapas e acessar os pedidos pela barra inferior; testar cadastro, endereço e solicitação. No admin, selecionar a espera pelo Pix, abrir detalhes e limpar o filtro.
+- Teste manual: no celular, adicionar produto, ajustar quantidade, finalizar o fluxo por etapas e acessar os pedidos pela barra inferior; testar cadastro, endereço e solicitação. No admin, selecionar a espera pelo pagamento, abrir detalhes e limpar o filtro.
 
 
 ### Proteção contra pedidos repetidos no checkout
@@ -1577,6 +1595,15 @@ atrasadas. Teste: node --test tests/conta-solicitacoes.test.mjs e npm run test:c
 - Cada tentativa de finalizar a compra envia um identificador aleatório no header `Idempotency-Key`. Ele é associado à conta e salvo na mesma transação do pedido e da baixa de estoque.
 - Repetir a mesma tentativa devolve o pedido existente (HTTP 200); uma compra nova retorna 201. Reutilizar a chave com dados diferentes retorna 409.
 - `GET /checkout/:chave` recupera somente o pedido da conta autenticada e devolve seu status atual, inclusive após pagamento ou cancelamento. Não depende de uma cotação de frete ainda válida.
+
+### Cancelamento, devolucao e problemas apos a compra
+
+- No acompanhamento do pedido, o cliente autenticado pode enviar uma solicitacao de cancelamento, devolucao ou problema com o produto. A mensagem e opcional; o pedido recebe no maximo uma solicitacao aberta por vez.
+- A loja confirma o recebimento na propria pagina do pedido. O admin ve a pendencia no Dashboard e em Pedidos > Tipo de acao > Cancelamento / devolucao, inclusive quando o pedido ja foi enviado.
+- Nos detalhes do pedido, o admin pode marcar a solicitacao em atendimento e registrar uma resposta ao encerrar. O cliente acompanha esse estado e a resposta no mesmo pedido.
+- Criar a solicitacao nao muda o pedido, o estoque ou o pagamento. Para pedido pago pelo Mercado Pago de teste e ainda nao enviado, uma solicitacao de cancelamento aberta permite ao admin solicitar reembolso total nos detalhes do pedido. O botao exige dois cliques e mostra o valor antes da confirmacao.
+- O backend salva a chave de idempotencia antes de chamar o Mercado Pago. So depois de consultar a order e confirmar o reembolso total ele marca o pagamento como reembolsado, cancela o pedido, encerra a solicitacao e devolve o estoque nacional uma vez. Envio direto do Japao nao altera estoque local. Se houver demora ou falha, consulte novamente a cobranca; uma solicitacao de reembolso pendente nao pode ser encerrada manualmente.
+- Esse reembolso esta restrito ao ambiente de TESTE. Pix manual, pedido enviado, devolucao apos entrega, pagamento parcial ou em revisao continuam exigindo atendimento e conferencia no provedor. Nao envie mercadoria real com pagamento de teste.
 - O navegador mantém somente a chave em `sessionStorage` até confirmar a compra. Após falha de conexão ou recarregamento da mesma aba, consulta essa tentativa antes de enviar novamente. Uma nova compra usa outra chave.
 - O recurso não identifica compras independentes em abas distintas ou após apagar os dados do navegador. Nesses casos, confira Meus pedidos antes de refazer uma compra de resultado incerto.
 - Ao atualizar outra máquina: `npm run db:generate` e `npm run db:deploy`. A migration adiciona campos opcionais e um índice único, preservando os pedidos existentes.
@@ -1592,6 +1619,14 @@ atrasadas. Teste: node --test tests/conta-solicitacoes.test.mjs e npm run test:c
 - `GET /produtos?categoria=comidas_doces` filtra antes da paginação; use `sem_categoria` para produtos ainda não classificados.
 - Clientes usa colunas próprias para nome, telefone, endereço e ações. Pedidos mostra os avisos de Pix empilhados e botões com espaço; tabelas mantêm rolagem horizontal quando necessário.
 - Ao atualizar outra máquina, rode `npm run db:generate` e `npm run db:deploy`. Teste criar um produto com categoria, editar, filtrar e remover a classificação; confira Clientes e Pedidos na largura usada para atendimento.
+
+### Detalhes dos produtos na loja
+
+- O admin pode preencher uma descricao opcional de ate 2000 caracteres ao criar ou editar um produto.
+- Na vitrine, foto, nome ou `Ver detalhes` abrem o produto. A tela mostra descricao, preco, disponibilidade e ate tres itens da mesma categoria. O carrinho continua o mesmo.
+- Produtos antigos permanecem sem descricao ate serem editados. Apenas produtos publicados aparecem na vitrine e nas sugestoes.
+- Antes de abrir o sistema com este codigo, rode `npm run db:deploy` para adicionar a coluna `descricao` ao banco; depois rode `npm run db:generate`.
+- Teste em largura de celular: abra um produto, adicione ao carrinho, volte a vitrine e abra um relacionado.
 
 ### Recuperacao de senha por e-mail
 
@@ -1685,6 +1720,14 @@ Fluxo de teste:
    tambem ha o botao Verificar pagamento. So pagamento integral creditado vira pago.
 5. Confira Pagamentos e historico no admin. Cliques/notificacoes repetidos nao criam
    segundo pagamento. Pedido pago em teste NAO pode ser marcado enviado.
+6. Para testar recusa, crie outro pedido e use o titular OTHE com CPF de teste
+   12345678909 no cartao de teste. Volte ao acompanhamento e confira o status.
+   Em failed ou canceled, "Tentar pagar novamente" cria outro link no mesmo
+   pedido; use APRO na tentativa seguinte. O total e o estoque permanecem iguais.
+   No teste do pedido #28, o Mercado Pago manteve duas recusas sem valor pago e
+   uma aprovacao na mesma order. A validacao aceita esse historico quando existe
+   exatamente uma transacao creditada pelo total; multiplas aprovacoes ou outro
+   valor pago continuam exigindo revisao.
 
 Rotas:
 - POST /mercado-pago/pedidos/:id/iniciar: cliente autenticado e dono do pedido, JSON vazio,
@@ -1692,28 +1735,54 @@ Rotas:
 - POST /mercado-pago/pedidos/:id/consultar: mesma protecao; consulta a order persistida.
 - POST /mercado-pago/webhook: assinatura HMAC, data.id e x-request-id; consulta a API
   antes de atualizar. Ignora os valores/status enviados no corpo como prova de pagamento.
+- POST /mercado-pago/admin/pedidos/:id/consultar: apenas admin autenticado; consulta
+  a order no Mercado Pago e atualiza o pedido. Use "Verificar MP" na lista ou
+  "Verificar no Mercado Pago" nos detalhes quando a notificacao nao chegar.
+- Dashboard, Pedidos e Pagamentos no admin recarregam a cada 30 segundos enquanto
+  a aba esta visivel, e ao voltar para ela. Isso mostra mudancas ja salvas no banco;
+  nao substitui a entrega do webhook nem consulta o provedor automaticamente.
 
 Configure o evento Order (Mercado Pago), no ambiente Teste, para
 https://SEU-ENDERECO/mercado-pago/webhook. E necessario acesso HTTPS publico temporario
-ou hospedagem para entrega real das notificacoes. Isso ainda precisa ser configurado
-e validado de ponta a ponta; ter a rota pronta nao significa que eventos ja chegam.
+ou hospedagem para entrega real das notificacoes. Em 10/11/2026, o pedido de teste
+#26 recebeu um webhook valido: o tunel registrou HTTP 200 e a API registrou
+"Webhook Mercado Pago processado", pedidoId 26, status pago. A pagina do cliente
+tambem consultou a order antes do webhook, portanto esse teste comprova a entrega
+e o processamento da notificacao, mas nao qual chamada gravou o status primeiro.
+O painel Webhooks do Mercado Pago nao exibiu esse envio no mesmo momento.
 
 Protecoes e limites desta etapa:
 - Uma tentativa persistida por pedido, com corpo e chave de idempotencia imutaveis.
   Timeout ou reinicio reaproveita a mesma tentativa.
+- Se a order terminar em failed ou canceled, o cliente pode tentar novamente no
+  mesmo pedido. Antes de criar outro link, a API consulta a order antiga e confirma
+  que nenhum valor foi pago. As tentativas anteriores ficam arquivadas para tratar
+  webhooks atrasados. Limite: tres tentativas no total; aprovacao tardia ou
+  divergencia bloqueia o pedido para revisao. Nova tentativa nao baixa estoque.
 - Boleto, debito, pre-pago, saldo, ATM e moeda digital excluidos; cartao em uma parcela.
   A API rejeitou wallet como tipo de exclusao, apesar de constar na documentacao.
 - Pedido com tentativa Mercado Pago nao aceita confirmacao de Pix manual.
+- No admin, um pedido com cobranca Mercado Pago iniciada indica a consulta ao
+  provedor e nao mostra o botao de confirmar Pix. Pagamentos de teste confirmados
+  continuam na lista completa, mas saem da fila de envio e nao oferecem postagem.
+- Nos detalhes do pedido, "Ver tentativas de pagamento" consulta os estados e
+  valores atuais da order no Mercado Pago. Exibe recusas e aprovacoes sem dados
+  do cartao; a consulta nao confirma nem libera um pagamento em revisao.
 - Pix manual continua disponivel com MERCADO_PAGO_MODO=desativado em pedidos
   que nao tenham tentativa Mercado Pago.
-- Cancelar pedido com cobranca exige primeiro cancelar a order no Mercado Pago
-  e atualizar sua situacao na loja. Nao ha botao de cancelamento remoto nesta etapa.
+- Para pedido Mercado Pago pendente, "Cancelar no MP" no admin consulta todas as
+  tentativas. Se a order atual estiver aberta, solicita o cancelamento ao provedor;
+  depois confirma o estado remoto antes de cancelar o pedido e devolver estoque.
+  Recusa final sem valor pago tambem permite cancelar. Pagamento, revisao ou
+  cobranca ainda em andamento bloqueiam a acao. Pedido pago exige outro fluxo.
 - Tentativa encerrada/recusada nao gera novo link automaticamente.
+- A migration 20261110010000_mercado_pago_tentativas deve ser aplicada com
+  npm run db:deploy em cada banco antes de iniciar esta versao da API.
 - Reembolso, contestacao, pagamento parcial ou divergencia vao para revisao;
   pagamentos registrados deixam de contar como aprovados. Nao ha estorno nem
   devolucao de estoque automatica nesse fluxo. Revisao exige atendimento.
-- Antes de producao: validar pagamento completo e notificacoes reais de teste, Pix,
-  reconciliacao de falhas, cancelamento/reembolso e operacao do admin.
+- Antes de producao: validar Pix, reconciliacao de falhas,
+  cancelamento/reembolso e operacao do admin com credenciais de producao.
 - Validacao tecnica em 31/10/2026: criacao, consulta e cancelamento de uma order de
   teste de R$ 1,00 passaram na API. Nenhum pagamento foi efetuado nesse teste.
 
@@ -1737,6 +1806,11 @@ Para testar localmente, com cloudflared instalado no PATH:
 6. Para validar a entrega real, pague um novo pedido com o comprador e cartao de teste.
    Confira no admin sem abrir acompanhamento nem clicar em Verificar pagamento.
    Assim a consulta manual nao mascara uma falha no webhook.
+   O terminal da API registra "Webhook Mercado Pago processado" quando recebe e
+   consulta uma notificacao valida. A lista de Webhooks no painel do Mercado Pago
+   permite verificar se o provedor enviou a notificacao e qual resposta recebeu.
+   Se o pagamento continuar pendente, use "Verificar MP" no admin para consultar
+   a order; nao confirme como Pix manual.
 
 O tunel encaminha somente POST /mercado-pago/webhook, com limite de 64 KiB.
 As demais rotas retornam 404. Nao use esse endereco em MERCADO_PAGO_URL_RETORNO:

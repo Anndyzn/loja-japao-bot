@@ -1,11 +1,13 @@
 import type { PedidoResposta } from "../services/pedidos.service.js";
 import { paginarLista } from "./paginacao.js";
 
-export type AcaoPedido = "pix" | "rastreio" | "envio";
+export type AcaoPedido = "pix" | "rastreio" | "envio" | "pos_venda";
 
 export function obterAcaoPedido(pedido: PedidoResposta): AcaoPedido | undefined {
+    if (pedido.posVendaPendente) return "pos_venda";
     if (pedido.status === "pendente") return "pix";
     if (pedido.status !== "pago") return undefined;
+    if (pedido.pagamentoMercadoPagoIniciado) return undefined;
     return pedido.transportadora && pedido.codigoRastreio ? "envio" : "rastreio";
 }
 
@@ -20,7 +22,7 @@ export function montarListagemPedidos(
         return (!precisaAcao || tipo !== undefined) && (!acao || tipo === acao);
     });
     if (precisaAcao || acao || esperaPixHoras !== undefined) {
-        const prioridades = { pix: 1, rastreio: 2, envio: 3 };
+        const prioridades = { pos_venda: 0, pix: 1, rastreio: 2, envio: 3 };
         encontrados = encontrados.sort((a, b) => {
             if (esperaPixHoras !== undefined) {
                 return new Date(a.criadoEm).getTime() - new Date(b.criadoEm).getTime() || a.id - b.id;
@@ -31,7 +33,7 @@ export function montarListagemPedidos(
     }
     const resumo = {
         valorTotal: 0, pendentes: 0, pagos: 0, enviados: 0, cancelados: 0,
-        acoes: { pix: 0, rastreio: 0, envio: 0 }
+        acoes: { pix: 0, rastreio: 0, envio: 0, pos_venda: 0 }
     };
     for (const pedido of encontrados) {
         resumo.valorTotal += pedido.total;

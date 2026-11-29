@@ -32,6 +32,15 @@ export function iniciarNavegacaoCliente() {
             if (ativo) link.setAttribute("aria-current", "page");else link.removeAttribute("aria-current");
         }
     }
-    document.body.append(nav);
+    const rodape = document.createElement("footer");
+    rodape.className = "store-legal-footer";
+    const privacidade = document.createElement("a");
+    privacidade.href = "/loja/privacidade";
+    privacidade.textContent = "Privacidade";
+    const atendimento = document.createElement("a");
+    atendimento.href = "/loja/atendimento";
+    atendimento.textContent = "Atendimento e devoluções";
+    rodape.append(privacidade, atendimento);
+    document.body.append(rodape, nav);
     atualizarAtivo();window.addEventListener("hashchange", atualizarAtivo);
 }

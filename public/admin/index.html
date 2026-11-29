@@ -59,17 +59,15 @@
                     <button id="refresh-button" type="button">Atualizar</button>
                 </header>
 
-                <aside id="novidades-painel" class="novidades-painel" hidden>
-                    <p id="novidades-texto" role="status"></p>
-                    <button id="novidades-vistas" type="button" class="ghost-button">Marcar novidades desta seção como vistas</button>
-                    <small>Os números indicam registros novos. Marcar como visto não conclui o atendimento. A leitura fica salva neste navegador.</small>
-                </aside>
                 <section id="dashboard-view" class="view-section">
+                    <p class="dashboard-intro">Comece pela fila de pedidos. Use os cartoes para abrir cada tipo de pendencia.</p>
                     <div id="stats-grid" class="stats-grid"></div>
                     <div id="dashboard-alerts" class="dashboard-grid"></div>
                 </section>
 
                 <section id="produtos-view" class="view-section hidden">
+                    <details id="produto-cadastro" class="admin-disclosure">
+                        <summary>Cadastrar produto <span>Abra para incluir um item no catalogo</span></summary>
                     <form id="produto-form" class="product-form">
                         <label>
                             Nome
@@ -77,6 +75,9 @@
                         </label>
                         <label>Categoria
                             <select id="produto-categoria" name="categoria"><option value="">Sem categoria</option></select>
+                        </label>
+                        <label class="field-wide">Descrição para a loja
+                            <textarea id="produto-descricao" name="descricao" rows="3" maxlength="2000" placeholder="Conte o que é o produto, tamanho, sabor, conteúdo e informações úteis para a compra."></textarea>
                         </label>
 
                         <label>
@@ -115,6 +116,7 @@
 
                         <button type="submit">Cadastrar</button>
                     </form>
+                    </details>
 
                     <form id="produto-filtros-form" class="filters-bar">
                         <label>Categoria
@@ -230,13 +232,8 @@
                 <section id="pedidos-view" class="view-section hidden">
                     <div class="admin-stack">
                         <article class="admin-section">
-                            <div class="section-header">
-                                <div>
-                                    <p class="eyebrow">Novo pedido</p>
-                                    <h2>Criar pedido</h2>
-                                </div>
-                            </div>
-
+                            <details id="pedido-criacao" class="admin-disclosure">
+                                <summary>Criar pedido manual <span>Use para vendas combinadas com o cliente</span></summary>
                             <form id="pedido-form" class="order-form">
                                 <label>
                                     Cliente
@@ -287,6 +284,7 @@
                                 </div>
                                 <button type="submit">Criar pedido</button>
                             </form>
+                            </details>
                         </article>
 
                         <article class="admin-section admin-section-compact">
@@ -332,13 +330,14 @@
                                     Tipo de acao
                                     <select id="pedido-acao-filtro">
                                         <option value="">Todas</option>
-                                        <option value="pix">Pix</option>
+                                        <option value="pix">Pagamento pendente</option>
                                         <option value="rastreio">Rastreio</option>
                                         <option value="envio">Envio</option>
+                                        <option value="pos_venda">Cancelamento / devolucao</option>
                                     </select>
                                 </label>
 
-                                <label>Aguardando Pix há
+                                <label>Aguardando pagamento há
                                     <select id="pedido-espera-pix-filtro">
                                         <option value="">Qualquer tempo</option>
                                         <option value="12">12 horas ou mais</option>
@@ -385,7 +384,6 @@
                                         <col class="col-total">
                                         <col class="col-status">
                                         <col class="col-proxima-acao">
-                                        <col class="col-observacao">
                                         <col class="col-data">
                                         <col class="col-acoes">
                                     </colgroup>
@@ -396,7 +394,6 @@
                                             <th>Total</th>
                                             <th>Status</th>
                                             <th>Proxima acao</th>
-                                            <th>Observacao</th>
                                             <th>Criado em</th>
                                             <th>Acoes</th>
                                         </tr>
@@ -430,6 +427,8 @@
                             <select id="pagamento-status-filtro">
                                 <option value="">Todos</option>
                                 <option value="aprovado">Aprovado</option>
+                                <option value="em_revisao">Em revisão</option>
+                                <option value="reembolsado">Reembolsado</option>
                             </select>
                         </label>
 
@@ -609,6 +608,9 @@
                 <input id="produto-edit-id" name="id" type="hidden">
                 <label class="field-wide">Categoria
                     <select id="produto-edit-categoria" name="categoria"><option value="">Sem categoria</option></select>
+                </label>
+                <label class="field-wide">Descrição para a loja
+                    <textarea id="produto-edit-descricao" name="descricao" rows="4" maxlength="2000" placeholder="Informações que o cliente verá ao abrir o produto."></textarea>
                 </label>
 
                 <label>

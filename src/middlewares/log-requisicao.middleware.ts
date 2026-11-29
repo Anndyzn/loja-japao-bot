@@ -12,7 +12,7 @@ export const registrarLogRequisicao: RequestHandler = (req, res, next) => {
         console.log("Requisicao HTTP:", {
             requestId,
             metodo: req.method,
-            caminho: req.originalUrl,
+            caminho: req.path,
             status,
             duracaoMs: Number(duracaoMs.toFixed(1)),
             tamanhoResposta

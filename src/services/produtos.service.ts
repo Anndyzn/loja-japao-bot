@@ -16,6 +16,7 @@ type FiltrosProdutos = {
 type ProdutoResposta = MedidasProduto & {
     categoria: string | null;
     categoriaNome: string;
+    descricao: string | null;
     medidasEnvioPendentes: string[];
     id: number;
     nome: string;
@@ -28,6 +29,7 @@ type ProdutoResposta = MedidasProduto & {
 
 type ProdutoBanco = {
     categoria: string | null;
+    descricao: string | null;
     pesoKg: unknown;
     alturaCm: number | null;
     larguraCm: number | null;
@@ -46,6 +48,7 @@ function formatarProduto(produto: ProdutoBanco): ProdutoResposta {
         id: produto.id,
         categoria: produto.categoria,
         categoriaNome: nomeCategoriaProduto(produto.categoria),
+        descricao: produto.descricao,
         medidasEnvioPendentes: obterMedidasEnvioPendentes(produto),
         pesoKg: produto.pesoKg == null ? null : Number(produto.pesoKg),
         alturaCm: produto.alturaCm,
@@ -67,7 +70,7 @@ function formatarProduto(produto: ProdutoBanco): ProdutoResposta {
 
 export async function obterProdutosFiltrados(filtros: FiltrosProdutos) {
     const produtos = await prisma.$queryRaw<ProdutoBanco[]>`
-        SELECT "id", "nome", "categoria", "preco", "estoque", "imagemUrl", "publicadoNaLoja", "tipoEnvio", "pesoKg", "alturaCm", "larguraCm", "comprimentoCm"
+        SELECT "id", "nome", "categoria", "descricao", "preco", "estoque", "imagemUrl", "publicadoNaLoja", "tipoEnvio", "pesoKg", "alturaCm", "larguraCm", "comprimentoCm"
         FROM "Produto"
         ORDER BY "id" ASC
     `;
@@ -105,7 +108,7 @@ export async function obterProdutosFiltrados(filtros: FiltrosProdutos) {
 
 export async function obterProdutoPorId(id: number) {
     const produtos = await prisma.$queryRaw<ProdutoBanco[]>`
-        SELECT "id", "nome", "categoria", "preco", "estoque", "imagemUrl", "publicadoNaLoja", "tipoEnvio", "pesoKg", "alturaCm", "larguraCm", "comprimentoCm"
+        SELECT "id", "nome", "categoria", "descricao", "preco", "estoque", "imagemUrl", "publicadoNaLoja", "tipoEnvio", "pesoKg", "alturaCm", "larguraCm", "comprimentoCm"
         FROM "Produto"
         WHERE "id" = ${id}
         LIMIT 1
@@ -128,27 +131,21 @@ export async function criarProduto(
     publicadoNaLoja: boolean,
     tipoEnvio: TipoEnvioPedido,
     medidas: MedidasProduto = {},
-    categoria: string | null = null
+    categoria: string | null = null,
+    descricao: string | null = null
 ) {
-    const novoProduto = await prisma.produto.create({
-        data: {
-            nome,
-            categoria,
-            preco,
-            estoque,
-            publicadoNaLoja,
-            tipoEnvio,
-            ...medidas
+    const novoProduto = await prisma.$transaction(async tx => {
+        const novo = await tx.produto.create({
+            data: { nome, categoria, preco, estoque, publicadoNaLoja, tipoEnvio, ...medidas }
+        });
+        if (imagemUrl !== undefined) {
+            await tx.$executeRaw`UPDATE "Produto" SET "imagemUrl" = ${imagemUrl} WHERE "id" = ${novo.id}`;
         }
+        if (descricao !== null) {
+            await tx.$executeRaw`UPDATE "Produto" SET "descricao" = ${descricao} WHERE "id" = ${novo.id}`;
+        }
+        return novo;
     });
-
-    if (imagemUrl !== undefined) {
-        await prisma.$executeRaw`
-            UPDATE "Produto"
-            SET "imagemUrl" = ${imagemUrl}
-            WHERE "id" = ${novoProduto.id}
-        `;
-    }
 
     return (await obterProdutoPorId(novoProduto.id))!;
 }
@@ -162,7 +159,8 @@ export async function atualizarProdutoPorId(
     publicadoNaLoja: boolean | undefined,
     tipoEnvio: TipoEnvioPedido | undefined,
     medidas: MedidasProduto = {},
-    categoria?: string | null
+    categoria?: string | null,
+    descricao?: string | null
 ) {
     const produtoExiste = await prisma.produto.findUnique({
         where: {
@@ -210,14 +208,14 @@ export async function atualizarProdutoPorId(
         dadosAtualizacao.imagemUrl = imagemUrl;
     }
 
-    if (Object.keys(dadosAtualizacao).length > 0) {
-        await prisma.produto.update({
-            where: {
-                id
-            },
-            data: dadosAtualizacao
-        });
-    }
+    await prisma.$transaction(async tx => {
+        if (Object.keys(dadosAtualizacao).length > 0) {
+            await tx.produto.update({ where: { id }, data: dadosAtualizacao });
+        }
+        if (descricao !== undefined) {
+            await tx.$executeRaw`UPDATE "Produto" SET "descricao" = ${descricao} WHERE "id" = ${id}`;
+        }
+    });
 
     return await obterProdutoPorId(id);
 }

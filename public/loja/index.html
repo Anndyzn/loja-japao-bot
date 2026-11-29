@@ -39,6 +39,30 @@
             </div>
         </section>
 
+        <section id="produto-detalhe" class="product-detail-page hidden" aria-labelledby="detail-name">
+            <a id="detail-back" class="detail-back" href="/loja">← Voltar aos produtos</a>
+            <div class="detail-layout">
+                <div id="detail-media" class="detail-media"></div>
+                <div class="detail-info">
+                    <p id="detail-category" class="eyebrow"></p>
+                    <h1 id="detail-name" tabindex="-1"></h1>
+                    <p id="detail-price" class="detail-price"></p>
+                    <p id="detail-stock" class="detail-stock"></p>
+                    <div class="detail-description"><h2>Sobre o produto</h2><p id="detail-description"></p></div>
+                    <div id="detail-purchase" class="detail-purchase">
+                        <label for="detail-quantity">Quantidade<input id="detail-quantity" type="number" inputmode="numeric" min="1" step="1" value="1"></label>
+                        <button id="detail-add" type="button">Adicionar ao carrinho</button>
+                    </div>
+                    <a id="detail-quote" class="hero-button hidden" href="/loja/solicitacao">Solicitar cotação</a>
+                    <p id="detail-feedback" class="feedback" role="status"></p>
+                </div>
+            </div>
+            <section class="detail-related" aria-labelledby="related-title">
+                <div class="section-heading"><div><p class="eyebrow">Explore mais</p><h2 id="related-title">Produtos relacionados</h2></div></div>
+                <div id="related-grid" class="products-grid"></div>
+            </section>
+        </section>
+
         <section class="catalog-section" id="catalogo">
             <div class="section-heading">
                 <div>
@@ -48,7 +72,6 @@
 
                 <div class="catalog-actions">
                     <p id="cart-total-preview" class="cart-preview">R$ 0,00 no carrinho</p>
-                    <button id="reload-products" type="button">Atualizar</button>
                 </div>
             </div>
 
@@ -62,12 +85,13 @@
             </div>
 
             <div id="products-grid" class="products-grid"></div>
+            <button id="show-all-products" class="ghost-button catalog-show-all hidden" type="button">Ver todos os produtos</button>
             <p id="store-feedback" class="feedback" role="status"></p>
             <p class="store-support" data-atendimento-texto></p>
         </section>
 
         <button id="floating-cart-button" class="floating-cart-button" type="button">
-            <span>Carrinho</span>
+            <span>Ver carrinho</span>
             <strong id="floating-cart-count">0</strong>
             <span id="floating-cart-total"></span>
         </button>
@@ -91,7 +115,7 @@
 
             <div class="drawer-actions">
                 <button id="drawer-clear-cart" class="ghost-button" type="button">Limpar</button>
-                <a class="hero-button" href="/loja/carrinho">Finalizar</a>
+                <a class="hero-button" href="/loja/carrinho">Continuar compra</a>
             </div>
         </aside>
     </main>

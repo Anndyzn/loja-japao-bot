@@ -22,8 +22,10 @@ const adminLogadoInfo = document.querySelector("#admin-logado-info");
 const sistemaStatus = document.querySelector("#sistema-status");
 const produtoForm = document.querySelector("#produto-form");
 const produtoCategoria = document.querySelector("#produto-categoria");
+const produtoDescricao = document.querySelector("#produto-descricao");
 const produtoCategoriaFiltro = document.querySelector("#produto-categoria-filtro");
 const produtoEditCategoria = document.querySelector("#produto-edit-categoria");
+const produtoEditDescricao = document.querySelector("#produto-edit-descricao");
 const produtoNome = document.querySelector("#produto-nome");
 const produtoPreco = document.querySelector("#produto-preco");
 const produtoEstoque = document.querySelector("#produto-estoque");
@@ -627,10 +629,11 @@ function atualizarContextoFiltroSolicitacoes() {
 }
 
 function pedidoPrecisaAcao(pedido) {
-    return pedido.status === "pendente" || pedido.status === "pago";
+    return Boolean(pedido.posVendaPendente) || pedido.status === "pendente" || (pedido.status === "pago" && !pedido.pagamentoMercadoPagoIniciado);
 }
 
 function obterTipoAcaoPedido(pedido) {
+    if (pedido.posVendaPendente) return "pos_venda";
     if (pedido.status === "pendente") {
         return "pix";
     }
@@ -647,8 +650,9 @@ function obterTipoAcaoPedido(pedido) {
 }
 
 function obterPrioridadeAcaoPedido(pedido) {
+    if (pedido.posVendaPendente) return 0;
     if (pedido.status === "pendente") {
-        return 1;
+        return Date.now() - new Date(pedido.criadoEm).getTime() >= 86400000 ? 1 : 4;
     }
 
     if (pedido.status === "pago" && (!pedido.transportadora || !pedido.codigoRastreio)) {
@@ -671,7 +675,7 @@ function ordenarPedidosPorAcao(pedidos) {
             return prioridadeA - prioridadeB;
         }
 
-        return new Date(pedidoB.criadoEm).getTime() - new Date(pedidoA.criadoEm).getTime();
+        return new Date(pedidoA.criadoEm).getTime() - new Date(pedidoB.criadoEm).getTime();
     });
 }
 
@@ -705,7 +709,7 @@ function atualizarResumoListaPedidos(resposta) {
     pedidoListaResumo.textContent = resposta.total + " pedidos encontrados | Total " + formatarMoeda(resumo.valorTotal) +
         " | Pendentes " + resumo.pendentes + " | Pagos " + resumo.pagos +
         " | Enviados " + resumo.enviados + " | Cancelados " + resumo.cancelados +
-        " | Pix " + acoes.pix + " | Rastreio " + acoes.rastreio + " | Envio " + acoes.envio;
+        " | Pos-venda " + acoes.pos_venda + " | Pagamento pendente " + acoes.pix + " | Rastreio " + acoes.rastreio + " | Envio " + acoes.envio;
 }
 
 function atualizarResumoListaSolicitacoes(solicitacoes) {
@@ -1215,6 +1219,7 @@ function trocarView(view) {
 }
 
 async function carregarView() {
+    const viewCarregada = activeView;
     void novidadesAdmin.atualizar();
     setFeedback(appFeedback, "");
 
@@ -1245,6 +1250,9 @@ async function carregarView() {
 
         if (activeView === "seguranca") {
             await carregarSeguranca();
+        }
+        if (activeView === viewCarregada && !appFeedback.classList.contains("error")) {
+            await novidadesAdmin.marcarSecaoVista(viewCarregada);
         }
     } catch (erro) {
         if (erro.sessaoEncerrada) {
@@ -1361,6 +1369,7 @@ function criarLinhaPedidoDashboard(pedido) {
 function criarLinhaPedidoAcaoDashboard(pedido) {
     const linha = document.createElement("article");
     linha.className = "dashboard-list-item";
+    linha.dataset.prioridade = String(obterPrioridadeAcaoPedido(pedido));
 
     const info = document.createElement("div");
     const proximaAcao = obterProximaAcaoPedido(pedido);
@@ -1368,12 +1377,16 @@ function criarLinhaPedidoAcaoDashboard(pedido) {
     const titulo = document.createElement("strong");
     titulo.textContent = "#" + pedido.id + " - " + pedido.cliente.nome;
 
+    const acao = document.createElement("span");
+    acao.className = "dashboard-priority";
+    acao.textContent = pedido.status === "pendente" && !pedido.posVendaPendente && obterPrioridadeAcaoPedido(pedido) === 1
+        ? "Revisar pagamento" : proximaAcao.texto;
+
     const detalhe = document.createElement("p");
     detalhe.className = "muted-cell";
-    detalhe.textContent = proximaAcao.texto + " - " + formatarMoeda(pedido.total) +
-        " - " + formatarData(pedido.criadoEm);
+    detalhe.textContent = formatarMoeda(pedido.total) + " - " + formatarData(pedido.criadoEm);
 
-    info.append(titulo, detalhe);
+    info.append(titulo, acao, detalhe);
 
     const botao = criarBotao("Abrir");
     botao.addEventListener("click", () => abrirModalPedido(pedido.id));
@@ -1456,7 +1469,7 @@ async function irParaPedidosPorTipoAcaoDashboard(tipoAcao) {
     pedidoFiltrosForm.reset();
     pedidoClienteFiltro = null;
     pedidoStatusFiltro.value = "";
-    pedidoCicloFiltro.value = "ativos";
+    pedidoCicloFiltro.value = tipoAcao === "pos_venda" ? "todos" : "ativos";
     pedidoPrecisaAcaoFiltro.checked = true;
     pedidoAcaoFiltro.value = tipoAcao;
     await carregarView();
@@ -1554,7 +1567,8 @@ function criarPainelResumoAcoesDashboard(pedidos, totaisAcoes = undefined) {
     lista.className = "dashboard-actions";
 
     const atalhos = [
-        ["Pix " + acoes.pix, () => irParaPedidosPorTipoAcaoDashboard("pix")],
+        ["Pos-venda " + (acoes.pos_venda ?? 0), () => irParaPedidosPorTipoAcaoDashboard("pos_venda")],
+        ["Pagamento " + acoes.pix, () => irParaPedidosPorTipoAcaoDashboard("pix")],
         ["Rastreio " + acoes.rastreio, () => irParaPedidosPorTipoAcaoDashboard("rastreio")],
         ["Envio " + acoes.envio, () => irParaPedidosPorTipoAcaoDashboard("envio")],
         ["Todos " + total, irParaPedidosComAcaoDashboard]
@@ -1627,36 +1641,45 @@ function mostrarEstoqueDashboard(produtos) {
 
 function renderizarPaineisDashboardPadrao(resumo) {
     const pedidosComAcao = ordenarPedidosPorAcao(resumo.pedidosComAcao ?? []);
-
-    dashboardAlerts.replaceChildren(
-        criarPainelDashboard(
-            "Fila de acoes",
-            pedidosComAcao,
-            criarLinhaPedidoAcaoDashboard,
-            "Nenhum pedido precisando de acao."
-        ),
-        criarPainelResumoAcoesDashboard(pedidosComAcao, resumo.pedidos.acoes),
-        criarPainelAtalhosDashboard()
+    const fila = criarPainelDashboard(
+        "Pedidos para atender",
+        pedidosComAcao,
+        criarLinhaPedidoAcaoDashboard,
+        "Nenhum pedido aguardando acao."
     );
+    fila.classList.add("dashboard-main-panel");
+    const abrirFila = criarBotao("Ver fila completa");
+    abrirFila.addEventListener("click", irParaPedidosComAcaoDashboard);
+    fila.append(abrirFila);
+    const estoque = criarPainelDashboard(
+        "Estoque baixo",
+        (resumo.produtosEstoqueBaixo ?? []).slice(0, 4),
+        criarLinhaProdutoEstoqueDashboard,
+        "Nenhum produto com estoque baixo."
+    );
+    dashboardAlerts.replaceChildren(fila, estoque);
 }
 
 async function carregarDashboard() {
     const resumo = await apiFetch("/dashboard/resumo");
+    const acoes = resumo.pedidos.acoes ?? contarAcoesPedidos(resumo.pedidosComAcao ?? []);
 
     statsGrid.replaceChildren(
-        criarStat("Faturamento", formatarMoeda(resumo.pedidos.faturamentoConfirmado), {
-            textoAcao: "Ver faturados",
-            acao: () => mostrarPedidosDashboard("Pedidos faturados", ["pago", "enviado"], {
-                textoAcao: "Ver pedidos"
-            })
+        criarStat("Cancelamento / devolucao", acoes.pos_venda ?? 0, {
+            textoAcao: "Ver pedidos",
+            acao: () => irParaPedidosPorTipoAcaoDashboard("pos_venda")
         }),
-        criarStat("Fila", resumo.pedidos.acoes?.total ?? (resumo.pedidos.pendentes + resumo.pedidos.pagos), {
-            textoAcao: "Abrir fila",
-            acao: irParaPedidosComAcaoDashboard
+        criarStat("Pagamento pendente", acoes.pix, {
+            textoAcao: "Ver pedidos",
+            acao: () => irParaPedidosPorTipoAcaoDashboard("pix")
         }),
-        criarStat("Estoque", resumo.produtos.estoqueBaixo, {
-            textoAcao: "Ver itens",
-            acao: () => mostrarEstoqueDashboard(resumo.produtosEstoqueBaixo ?? [])
+        criarStat("Informar rastreio", acoes.rastreio, {
+            textoAcao: "Ver pedidos",
+            acao: () => irParaPedidosPorTipoAcaoDashboard("rastreio")
+        }),
+        criarStat("Marcar envio", acoes.envio, {
+            textoAcao: "Ver pedidos",
+            acao: () => irParaPedidosPorTipoAcaoDashboard("envio")
         }),
         criarStat("Solicitacoes", resumo.solicitacoes.abertas, {
             textoAcao: "Ver solicitacoes",
@@ -1848,6 +1871,7 @@ function abrirModalProduto(produto) {
     void carregarCategoriasProdutos().catch(erro => setFeedback(appFeedback, erro.message, "error"));
     produtoEditId.value = String(produto.id);
     produtoEditNome.value = produto.nome;
+    produtoEditDescricao.value = produto.descricao ?? "";
     produtoEditPreco.value = String(produto.preco);
     for (const campo of ["pesoKg", "alturaCm", "larguraCm", "comprimentoCm"]) {
         produtoEditForm.elements[campo].value = produto[campo] ?? "";
@@ -1908,6 +1932,7 @@ async function preencherProdutoPorSolicitacao(solicitacao) {
     produtoOrigemSolicitacao = solicitacao;
     trocarView("produtos");
     await carregarView();
+    document.querySelector("#produto-cadastro").open = true;
     produtoNome.value = solicitacao.nomeProduto;
     produtoPreco.value = String(solicitacao.valorCotado ?? "");
     produtoEstoque.value = "";
@@ -1969,6 +1994,7 @@ async function preencherPedidoPorSolicitacao(solicitacao) {
 
     trocarView("pedidos");
     await carregarView();
+    document.querySelector("#pedido-criacao").open = true;
 
     pedidoCliente.value = String(solicitacao.clienteId);
     pedidoQuantidade.value = "1";
@@ -2661,7 +2687,7 @@ function criarWhatsAppPedido(pedido, cliente) {
         }
     }
 
-    if (pedido.status === "pendente" && pedido.pix?.chave && pedido.pix?.recebedor) {
+    if (pedido.status === "pendente" && !pedido.pagamentoMercadoPagoIniciado && pedido.pix?.chave && pedido.pix?.recebedor) {
         adicionarMensagem("Enviar dados Pix", "pix");
     }
 
@@ -2695,6 +2721,12 @@ function criarRastreioPedido(pedido) {
             pedido.freteTransportadora + " / " + pedido.freteServico + " - " + formatarMoeda(pedido.freteValor) +
                 (pedido.freteAmbiente === "sandbox" ? " (SIMULAÇÃO)" : "")
         ));
+    }
+    if (pedido.status === "pago" && pedido.pagamentoMercadoPagoIniciado) {
+        const aviso = document.createElement("p");
+        aviso.textContent = "Pagamento Mercado Pago de teste: nao postar nem enviar mercadoria real.";
+        secao.append(aviso);
+        return secao;
     }
     if (pedido.status !== "pago" && pedido.status !== "enviado") {
         secao.append(
@@ -2780,7 +2812,7 @@ function criarRastreioPedido(pedido) {
         campo.addEventListener("change", atualizarAcoesRastreio);
     }
 
-    if (pedido.status === "pago" && pedido.transportadora && pedido.codigoRastreio) {
+    if (pedido.status === "pago" && !pedido.pagamentoMercadoPagoIniciado && pedido.transportadora && pedido.codigoRastreio) {
         marcarEnviado = criarBotao("Marcar como enviado");
         marcarEnviado.addEventListener("click", async () => {
             if (operacaoEmAndamento || rastreioAlterado()) return;
@@ -2864,6 +2896,33 @@ function criarRastreioPedido(pedido) {
     return secao;
 }
 
+function descreverStatusPedido(status) {
+    return { pendente: "Aguardando pagamento", pago: "Pago", enviado: "Enviado", cancelado: "Cancelado" }[status] || status;
+}
+
+function descreverEstadoMercadoPago(status, detalhe) {
+    const especificos = {
+        accredited: "Pagamento aprovado e creditado",
+        rejected_by_issuer: "Recusado pelo banco emissor",
+        insufficient_amount: "Recusado por limite insuficiente",
+        bad_filled_card_data: "Recusado por dados do cartão",
+        processing_error: "Falha no processamento",
+        refunded: "Pagamento reembolsado",
+        partially_refunded: "Pagamento parcialmente reembolsado",
+        pending_review_manual: "Em análise pelo Mercado Pago",
+        in_process: "Em processamento",
+        max_attempts_exceeded: "Limite de tentativas atingido"
+    };
+    if (detalhe && especificos[detalhe]) return especificos[detalhe];
+    const gerais = {
+        created: "Aguardando pagamento", processing: "Em processamento",
+        processed: "Pagamento processado", failed: "Pagamento recusado",
+        canceled: "Cancelado ou expirado", refunded: "Pagamento reembolsado",
+        action_required: "Aguardando ação do cliente"
+    };
+    return gerais[status] || "Estado informado pelo Mercado Pago: " + status + (detalhe ? " (" + detalhe + ")" : "");
+}
+
 function criarHistoricoPedido(pedido) {
     const secao = criarSecaoPedido("Historico");
     const historico = Array.isArray(pedido.historico) ? pedido.historico : [];
@@ -2878,14 +2937,106 @@ function criarHistoricoPedido(pedido) {
     for (const item of historico) {
         const linha = document.createElement("p");
         linha.className = "timeline-line";
-        linha.textContent = formatarData(item.criadoEm) + " - " + item.status + " - " + item.descricao;
+        linha.textContent = formatarData(item.criadoEm) + " - " + descreverStatusPedido(item.status) + " - " + item.descricao;
         secao.append(linha);
     }
 
     return secao;
 }
 
-function renderizarDetalhesPedido(pedido, cliente, pagamentos) {
+function criarSecaoPosVendaPedido(pedido, solicitacoes) {
+    const secao = criarSecaoPedido("Cancelamento e devolucao");
+    const aviso = document.createElement("p");
+    aviso.textContent = "Atender a solicitacao nao cancela o pedido nem reembolsa o pagamento. Confira o Mercado Pago e registre a solucao antes de encerrar.";
+    secao.append(aviso);
+    if (!solicitacoes.length) {
+        const vazio = document.createElement("p");
+        vazio.textContent = "Nenhuma solicitacao recebida.";
+        secao.append(vazio);
+    }
+    const tipos = { cancelamento: "Cancelamento", devolucao: "Devolucao", problema: "Problema com o produto" };
+    const estados = { aberta: "Recebida", em_atendimento: "Em atendimento", encerrada: "Encerrada" };
+    for (const item of solicitacoes) {
+        const bloco = document.createElement("div");
+        bloco.className = "pedido-pos-venda-item";
+        const titulo = document.createElement("strong");
+        titulo.textContent = "#" + item.id + " - " + (tipos[item.tipo] || item.tipo) + " - " + (estados[item.status] || item.status);
+        const data = document.createElement("small");
+        data.textContent = formatarData(item.criadoEm);
+        const mensagem = document.createElement("p");
+        mensagem.textContent = item.descricao || "Cliente nao informou detalhes.";
+        bloco.append(titulo, data, mensagem);
+        if (item.resolucao) {
+            const resposta = document.createElement("p");
+            resposta.textContent = "Resposta registrada: " + item.resolucao;
+            bloco.append(resposta);
+        }
+        if (item.status !== "encerrada") {
+            const acoes = document.createElement("div");
+            acoes.className = "actions";
+            const feedback = document.createElement("p");
+            feedback.setAttribute("role", "status");
+            async function atualizar(status, resolucao) {
+                try {
+                    acoes.querySelectorAll("button").forEach(botao => { botao.disabled = true; });
+                    feedback.textContent = "Salvando...";
+                    await apiFetch("/pedidos/" + pedido.id + "/pos-venda/" + item.id, {
+                        method: "PATCH", body: JSON.stringify({ status, ...(resolucao ? { resolucao } : {}) })
+                    });
+                    await carregarDetalhesPedidoNoModal(pedido.id, consultaPedidoAtual);
+                    if (activeView === "pedidos") await carregarPedidos();
+                } catch (erro) {
+                    feedback.textContent = erro.message;
+                    acoes.querySelectorAll("button").forEach(botao => { botao.disabled = false; });
+                }
+            }
+            if (item.status === "aberta") {
+                const atender = criarBotao("Marcar em atendimento");
+                atender.addEventListener("click", () => atualizar("em_atendimento"));
+                acoes.append(atender);
+            }
+            const resolucao = document.createElement("textarea");
+            resolucao.placeholder = "Explique a solucao para o cliente (minimo 10 caracteres)";
+            resolucao.maxLength = 500;
+            resolucao.rows = 3;
+            const encerrar = criarBotao("Encerrar atendimento");
+            encerrar.addEventListener("click", () => atualizar("encerrada", resolucao.value.trim()));
+            acoes.append(encerrar);
+            if (item.tipo === "cancelamento" && pedido.status === "pago" && pedido.pagamentoMercadoPagoIniciado &&
+                !pedido.pagamentoMercadoPagoEmRevisao) {
+                const reembolsar = criarBotao("Preparar reembolso de TESTE");
+                let confirmado = false;
+                reembolsar.addEventListener("click", async () => {
+                    if (!confirmado) {
+                        confirmado = true;
+                        reembolsar.textContent = "Confirmar reembolso total de " + formatarMoeda(pedido.total);
+                        return;
+                    }
+                    reembolsar.disabled = true;
+                    feedback.textContent = "Consultando a cobranca e solicitando o reembolso de teste...";
+                    try {
+                        const resposta = await apiFetch("/mercado-pago/admin/pedidos/" + pedido.id + "/reembolsar", {
+                            method: "POST", body: JSON.stringify({ solicitacaoId: item.id })
+                        });
+                        await carregarDetalhesPedidoNoModal(pedido.id, consultaPedidoAtual);
+                        if (activeView === "pedidos") await carregarPedidos();
+                        setFeedback(pedidoFeedback, resposta.mensagem, resposta.confirmado ? "success" : "");
+                        setFeedback(appFeedback, resposta.mensagem, resposta.confirmado ? "success" : "");
+                    } catch (erro) {
+                        feedback.textContent = erro.message;
+                        reembolsar.disabled = false;
+                    }
+                });
+                acoes.append(reembolsar);
+            }
+            bloco.append(resolucao, acoes, feedback);
+        }
+        secao.append(bloco);
+    }
+    return secao;
+}
+
+function renderizarDetalhesPedido(pedido, cliente, pagamentos, solicitacoesPosVenda) {
     const resumo = criarSecaoPedido('Resumo');
     resumo.append(
         criarDetalhePedido('Status', pedido.status),
@@ -2896,6 +3047,15 @@ function renderizarDetalhesPedido(pedido, cliente, pagamentos) {
         criarDetalhePedido('Prazo de transporte', pedido.fretePrazoDias == null ? '-' : pedido.fretePrazoDias + ' dias uteis apos postagem'),
         criarDetalhePedido('Cotacao', pedido.freteAmbiente === 'sandbox' ? 'Simulacao de frete' : 'Real / anterior')
     );
+    if (pedido.pagamentoMercadoPagoIniciado) {
+        const avisoPagamento = document.createElement("p");
+        avisoPagamento.textContent = pedido.status === "pago"
+            ? "Mercado Pago de teste confirmado. Nao enviar mercadoria real."
+            : pedido.pagamentoMercadoPagoEmRevisao
+                ? "Mercado Pago em revisao. Confira a cobranca antes de tomar outra acao."
+                : "Mercado Pago iniciado. Confira o status da cobranca antes de tomar outra acao.";
+        resumo.append(avisoPagamento);
+    }
     const entrega = criarSecaoPedido('Cliente e entrega');
     const entregaPedido = pedido.enderecoEntrega;
 
@@ -2954,30 +3114,84 @@ function renderizarDetalhesPedido(pedido, cliente, pagamentos) {
     }
     for (const pagamento of pagamentos) {
         const linha = document.createElement('p');
-        linha.textContent = '#' + pagamento.id + ' — ' + pagamento.metodo + ' — ' +
-            formatarMoeda(pagamento.valor) + ' — ' + pagamento.status + ' — ' +
+        linha.textContent = '#' + pagamento.id + ' — ' + (pagamento.metodo === 'cartao' ? 'Cartão de crédito' : pagamento.metodo) + ' — ' +
+            formatarMoeda(pagamento.valor) + ' — ' + (pagamento.status === 'aprovado' ? 'Aprovado' : pagamento.status === 'reembolsado' ? 'Reembolsado' : 'Em revisão') + ' — ' +
             formatarData(pagamento.criadoEm);
         financeiro.append(linha);
     }
-    if (pedido.status === "pendente") {
+    if (pedido.status === "pendente" && pedido.pagamentoMercadoPagoIniciado) {
+        const aviso = document.createElement("p");
+        aviso.textContent = pedido.pagamentoMercadoPagoEmRevisao
+            ? "Pagamento do Mercado Pago em revisao. Confira a cobranca antes de tomar outra acao."
+            : "Pagamento iniciado no Mercado Pago. Consulte o status antes de tomar outra acao.";
+        financeiro.append(aviso);
+        const verificarMp = criarBotao("Verificar no Mercado Pago");
+        verificarMp.addEventListener("click", () => consultarPagamentoMercadoPago(pedido.id, verificarMp));
+        financeiro.append(verificarMp);
+    } else if (pedido.status === "pendente") {
         const confirmarPix = criarBotao("Confirmar recebimento do Pix");
         confirmarPix.addEventListener("click", () => abrirModalConfirmacaoPix(pedido, null, pedido.id));
         financeiro.append(confirmarPix);
+    }
+    if (pedido.pagamentoMercadoPagoIniciado) {
+        const verTentativas = criarBotao("Ver tentativas de pagamento");
+        const resultadoTentativas = document.createElement("div");
+        verTentativas.addEventListener("click", async () => {
+            verTentativas.disabled = true;
+            resultadoTentativas.textContent = "Consultando o Mercado Pago...";
+            try {
+                const dados = await apiFetch("/mercado-pago/admin/pedidos/" + pedido.id + "/tentativas");
+                resultadoTentativas.replaceChildren();
+                for (const tentativa of dados.tentativas) {
+                    const titulo = document.createElement("p");
+                    titulo.textContent = "Tentativa " + tentativa.numero + (tentativa.atual ? " (atual)" : " (anterior)") +
+                        ": " + descreverEstadoMercadoPago(tentativa.status, tentativa.statusDetalhe) +
+                        (tentativa.totalPago == null ? "" : " — valor recebido: " + formatarMoeda(tentativa.totalPago));
+                    resultadoTentativas.append(titulo);
+                    for (const [indice, transacao] of tentativa.transacoes.entries()) {
+                        const linha = document.createElement("p");
+                        linha.textContent = "Transação " + (indice + 1) + ": " +
+                            descreverEstadoMercadoPago(transacao.status, transacao.statusDetalhe) +
+                            (transacao.valorPago == null ? (transacao.status === "failed" ? " — sem valor pago" : "") :
+                                " — valor recebido: " + formatarMoeda(transacao.valorPago));
+                        resultadoTentativas.append(linha);
+                    }
+                }
+                if (dados.revisao) {
+                    const aviso = document.createElement("p");
+                    aviso.textContent = "Em revisao: confira as cobrancas no painel do Mercado Pago antes de qualquer acao.";
+                    resultadoTentativas.append(aviso);
+                }
+            } catch (erro) {
+                resultadoTentativas.textContent = "Nao foi possivel consultar as tentativas: " + erro.message;
+            } finally {
+                verTentativas.disabled = false;
+            }
+        });
+        financeiro.append(verTentativas, resultadoTentativas);
     }
     const observacao = criarSecaoPedido('Observação');
     const texto = document.createElement('p');
     texto.textContent = pedido.observacao || 'Nenhuma observação.';
     observacao.append(texto);
+    const rastreio = criarRastreioPedido(pedido);
+    const precisaRastreio = pedido.status === "pago" || pedido.status === "enviado";
+    const mais = document.createElement("details");
+    mais.className = "pedido-mais";
+    const abrirMais = document.createElement("summary");
+    abrirMais.textContent = "Mais informações: mensagens, histórico e pagamentos";
+    mais.append(abrirMais, criarWhatsAppPedido(pedido, cliente), criarHistoricoPedido(pedido), observacao);
+    if (!precisaRastreio) mais.append(rastreio);
+    if (pedido.status !== "pendente") mais.append(financeiro);
     pedidoConteudo.replaceChildren(
         resumo,
         criarResumoValoresPedido(pedido),
+        ...(solicitacoesPosVenda.length ? [criarSecaoPosVendaPedido(pedido, solicitacoesPosVenda)] : []),
         entrega,
-        criarWhatsAppPedido(pedido, cliente),
-        criarRastreioPedido(pedido),
-        criarHistoricoPedido(pedido),
         itens,
-        financeiro,
-        observacao
+        ...(pedido.status === "pendente" ? [financeiro] : []),
+        ...(precisaRastreio ? [rastreio] : []),
+        mais
     );
 }
 
@@ -2989,12 +3203,13 @@ async function carregarDetalhesPedidoNoModal(pedidoId, consulta) {
         const pedido = await apiFetch('/pedidos/' + pedidoId);
         if (consulta !== consultaPedidoAtual) return;
         // Cliente e pagamentos podem ser consultados ao mesmo tempo.
-        const [cliente, pagamentos] = await Promise.all([
+        const [cliente, pagamentos, solicitacoesPosVenda] = await Promise.all([
             apiFetch('/clientes/' + pedido.clienteId),
-            apiFetch('/pagamentos/pedido/' + pedidoId)
+            apiFetch('/pagamentos/pedido/' + pedidoId),
+            apiFetch('/pedidos/' + pedidoId + '/pos-venda')
         ]);
         if (consulta !== consultaPedidoAtual) return;
-        renderizarDetalhesPedido(pedido, cliente, pagamentos);
+        renderizarDetalhesPedido(pedido, cliente, pagamentos, solicitacoesPosVenda);
         setFeedback(pedidoFeedback, '');
     } catch (erro) {
         if (consulta !== consultaPedidoAtual) return;
@@ -3077,26 +3292,45 @@ function criarCelulaClientePedido(pedido) {
     return td;
 }
 
-function tempoEsperaPix(pedido, agora = Date.now()) {
+function tempoEsperaPagamento(pedido, agora = Date.now()) {
     const minutos = Math.max(0, Math.floor((agora - new Date(pedido.criadoEm).getTime()) / 60000));
     if (!Number.isFinite(minutos)) return "Tempo de espera indisponível";
-    if (minutos < 1) return "Aguardando Pix há menos de 1 min";
-    if (minutos < 60) return "Aguardando Pix há " + minutos + " min";
+    if (minutos < 1) return "Aguardando pagamento há menos de 1 min";
+    if (minutos < 60) return "Aguardando pagamento há " + minutos + " min";
     const horas = Math.floor(minutos / 60);
-    return "Aguardando Pix há " + (horas < 24 ? horas + " h" : Math.floor(horas / 24) + " d " + (horas % 24) + " h");
+    return "Aguardando pagamento há " + (horas < 24 ? horas + " h" : Math.floor(horas / 24) + " d " + (horas % 24) + " h");
 }
 
 function obterProximaAcaoPedido(pedido) {
+    if (pedido.posVendaPendente) {
+        return { texto: "Atender solicitacao", detalhe: "Cliente solicitou cancelamento, devolucao ou relatou um problema.", status: "pendente", prioridade: "pix" };
+    }
     if (pedido.status === "pendente") {
+        if (pedido.pagamentoMercadoPagoIniciado) {
+            return {
+                texto: pedido.pagamentoMercadoPagoEmRevisao ? "Mercado Pago em revisao" : "Verificar Mercado Pago",
+                detalhe: tempoEsperaPagamento(pedido) + ". Consulte o pagamento no Mercado Pago.",
+                status: "pendente",
+                prioridade: "pix"
+            };
+        }
         return {
             texto: "Confirmar Pix",
-            detalhe: tempoEsperaPix(pedido) + ". Confira o recebimento na conta antes de confirmar.",
+            detalhe: tempoEsperaPagamento(pedido) + ". Confira o recebimento na conta antes de confirmar.",
             status: "pendente",
             prioridade: "pix"
         };
     }
 
     if (pedido.status === "pago") {
+        if (pedido.pagamentoMercadoPagoIniciado) {
+            return {
+                texto: "Pagamento de teste",
+                detalhe: "Pagamento Mercado Pago de teste confirmado. Nao enviar mercadoria real.",
+                status: "pago",
+                prioridade: "ok"
+            };
+        }
         if (pedido.transportadora && pedido.codigoRastreio) {
             return {
                 texto: "Marcar enviado",
@@ -3142,9 +3376,9 @@ function criarCelulaProximaAcaoPedido(pedido) {
     const badge = criarStatusBadge(proximaAcao.status, proximaAcao.texto);
 
     wrapper.append(badge);
-    if (pedido.status === "pendente") {
+    if (pedido.status === "pendente" && !pedido.posVendaPendente) {
         const espera = document.createElement("small");
-        espera.textContent = tempoEsperaPix(pedido);
+        espera.textContent = tempoEsperaPagamento(pedido);
         wrapper.append(espera);
         if (Date.now() - new Date(pedido.criadoEm).getTime() >= 86400000) {
             wrapper.classList.add("pedido-pix-revisar");
@@ -3154,21 +3388,6 @@ function criarCelulaProximaAcaoPedido(pedido) {
         }
     }
     return criarCelulaComConteudo(wrapper);
-}
-
-function criarCelulaObservacaoPedido(pedido) {
-    const observacao = pedido.observacao ?? "";
-
-    if (!observacao.trim()) {
-        return criarCelula("-", "pedido-observacao-cell muted-cell");
-    }
-
-    const preview = document.createElement("p");
-    preview.className = "pedido-observacao-preview";
-    preview.textContent = observacao;
-    preview.title = observacao;
-
-    return criarCelulaComConteudo(preview, "pedido-observacao-cell");
 }
 
 function criarLinhaPedido(pedido) {
@@ -3187,16 +3406,21 @@ function criarLinhaPedido(pedido) {
 
     function adicionarAcao(texto, status, classe = "small-button") {
         const botao = criarBotao(texto, classe);
-        botao.addEventListener("click", () => atualizarStatusPedido(pedido.id, status, actions));
+        botao.addEventListener("click", () => atualizarStatusPedido(pedido.id, status, actions, pedido.pagamentoMercadoPagoIniciado));
         actions.append(botao);
     }
 
-    if (pedido.status === "pendente") {
+    if (pedido.status === "pendente" && !pedido.pagamentoMercadoPagoIniciado) {
         const registrarPagamento = criarBotao("Confirmar Pix", "small-button");
         registrarPagamento.addEventListener("click", () => abrirModalConfirmacaoPix(pedido, actions));
         actions.append(registrarPagamento);
     }
-    if (pedido.status === "pago") {
+    if (pedido.status === "pendente" && pedido.pagamentoMercadoPagoIniciado) {
+        const verificarMp = criarBotao("Verificar MP", "small-button");
+        verificarMp.addEventListener("click", () => consultarPagamentoMercadoPago(pedido.id, verificarMp));
+        actions.append(verificarMp);
+    }
+    if (pedido.status === "pago" && !pedido.pagamentoMercadoPagoIniciado) {
         if (pedido.transportadora && pedido.codigoRastreio) {
             adicionarAcao("Enviar", "enviado");
         } else {
@@ -3205,7 +3429,9 @@ function criarLinhaPedido(pedido) {
             actions.append(adicionarRastreio);
         }
     }
-    if (pedido.status === "pendente" || pedido.status === "pago") {
+    if (pedido.status === "pendente" && pedido.pagamentoMercadoPagoIniciado && !pedido.pagamentoMercadoPagoEmRevisao) {
+        adicionarAcao("Cancelar no MP", "cancelado", "danger-button");
+    } else if ((pedido.status === "pendente" || pedido.status === "pago") && !pedido.pagamentoMercadoPagoIniciado) {
         adicionarAcao("Cancelar", "cancelado", "danger-button");
     }
 
@@ -3218,7 +3444,6 @@ function criarLinhaPedido(pedido) {
         criarCelula(formatarMoeda(pedido.total)),
         criarCelulaComConteudo(criarStatusBadge(pedido.status)),
         criarCelulaProximaAcaoPedido(pedido),
-        criarCelulaObservacaoPedido(pedido),
         criarCelula(formatarDataCurta(pedido.criadoEm), "pedido-data-cell"),
         tdActions
     );
@@ -3255,7 +3480,7 @@ async function carregarPedidos(paginaSolicitada) {
         pedidoTotalPaginas = resposta.totalPaginas;
         const pedidos = resposta.dados;
         pedidosTbody.replaceChildren(
-            ...(pedidos.length ? pedidos.map(criarLinhaPedido) : [criarLinhaVazia(8, "Nenhum pedido encontrado")])
+            ...(pedidos.length ? pedidos.map(criarLinhaPedido) : [criarLinhaVazia(7, "Nenhum pedido encontrado")])
         );
         atualizarContextoFiltroPedidos();
         atualizarResumoListaPedidos(resposta);
@@ -3268,7 +3493,7 @@ async function carregarPedidos(paginaSolicitada) {
         pedidoPaginaProxima.disabled = pedidoPaginaAtual >= pedidoTotalPaginas;
     } catch (erro) {
         if (consulta !== pedidoConsultaAtual) return;
-        pedidosTbody.replaceChildren(criarLinhaVazia(8, "Nao foi possivel carregar os pedidos. Tente Buscar novamente."));
+        pedidosTbody.replaceChildren(criarLinhaVazia(7, "Nao foi possivel carregar os pedidos. Tente Buscar novamente."));
         pedidoListaResumo.textContent = "";
         pedidoPaginaInfo.textContent = "Falha ao carregar";
         setFeedback(appFeedback, erro.message, "error");
@@ -3375,14 +3600,32 @@ async function registrarPagamentoPedido() {
     }
 }
 
-async function atualizarStatusPedido(pedidoId, status, actions) {
+async function consultarPagamentoMercadoPago(pedidoId, botao) {
+    if (botao.disabled) return;
+    botao.disabled = true;
+    setFeedback(appFeedback, "Consultando o Mercado Pago...");
+    try {
+        const resultado = await apiFetch("/mercado-pago/admin/pedidos/" + pedidoId + "/consultar", { method: "POST" });
+        await recarregarTelaAposAlterarPedido();
+        if (pedidoModal.open && pedidoTitulo.textContent === "Pedido #" + pedidoId) {
+            await carregarDetalhesPedidoNoModal(pedidoId, consultaPedidoAtual);
+        }
+        setFeedback(appFeedback, "Pedido #" + pedidoId + ": " + resultado.mensagem, resultado.status === "pago" ? "success" : "");
+    } catch (erro) {
+        setFeedback(appFeedback, "Nao foi possivel verificar o pagamento: " + erro.message, "error");
+        botao.disabled = false;
+    }
+}
+
+async function atualizarStatusPedido(pedidoId, status, actions, pagamentoMercadoPagoIniciado = false) {
     if (actions.dataset.atualizando === "true") return;
 
     if (status === "cancelado") {
-        const confirmou = window.confirm(
-            "Cancelar o pedido #" + pedidoId + "? Os itens voltarão ao estoque. " +
-            "O pedido não poderá ser reaberto e nenhum estorno será realizado automaticamente."
-        );
+        const confirmou = window.confirm(pagamentoMercadoPagoIniciado
+            ? "Cancelar a cobrança no Mercado Pago e o pedido #" + pedidoId + "? " +
+              "Só será concluído se o Mercado Pago confirmar que não houve pagamento. O estoque voltará."
+            : "Cancelar o pedido #" + pedidoId + "? Os itens voltarão ao estoque. " +
+              "O pedido não poderá ser reaberto e nenhum estorno será realizado automaticamente.");
         if (!confirmou) return;
     }
 
@@ -3392,10 +3635,14 @@ async function atualizarStatusPedido(pedidoId, status, actions) {
     setFeedback(appFeedback, "Atualizando pedido...");
 
     try {
-        await apiFetch("/pedidos/" + pedidoId + "/status", {
-            method: "PATCH",
-            body: JSON.stringify({ status })
-        });
+        if (status === "cancelado" && pagamentoMercadoPagoIniciado) {
+            await apiFetch("/mercado-pago/admin/pedidos/" + pedidoId + "/cancelar", { method: "POST" });
+        } else {
+            await apiFetch("/pedidos/" + pedidoId + "/status", {
+                method: "PATCH",
+                body: JSON.stringify({ status })
+            });
+        }
     } catch (erro) {
         setFeedback(appFeedback, "Não foi possível atualizar o pedido: " + erro.message, "error");
         actions.dataset.atualizando = "false";
@@ -4027,6 +4274,7 @@ produtoForm.addEventListener("submit", async (evento) => {
             method: "POST",
             body: JSON.stringify({
                 categoria: produtoCategoria.value || null,
+                descricao: produtoDescricao.value.trim() || null,
                 nome: String(formData.get("nome")),
                 preco: Number(formData.get("preco")),
                 estoque: Number(formData.get("estoque")),
@@ -4176,6 +4424,7 @@ produtoEditForm.addEventListener("submit", async (evento) => {
                 preco,
                 estoque,
                 categoria: produtoEditCategoria.value || null,
+                descricao: produtoEditDescricao.value.trim() || null,
                 publicadoNaLoja: produtoEditPublicadoNaLoja.checked,
                 tipoEnvio: produtoEditTipoEnvio.value,
                 ...lerMedidasProduto(produtoEditForm)
@@ -4562,6 +4811,7 @@ pedidoAcaoFiltro.addEventListener("change", async () => {
     if (pedidoAcaoFiltro.value) {
         pedidoPrecisaAcaoFiltro.checked = true;
         pedidoStatusFiltro.value = "";
+        if (pedidoAcaoFiltro.value === "pos_venda") pedidoCicloFiltro.value = "todos";
     }
 
     if (activeView === "pedidos") {
@@ -4725,6 +4975,29 @@ for (const botao of navButtons) {
 
 refreshButton.addEventListener("click", carregarView);
 logoutButton.addEventListener("click", mostrarLogin);
+
+let atualizandoTelaAdmin = false;
+async function atualizarTelaAdminEmSegundoPlano() {
+    if (!token || atualizandoTelaAdmin || document.visibilityState !== "visible" ||
+        document.querySelector("dialog[open]") ||
+        document.activeElement?.matches("input, select, textarea")) return;
+    if (!["dashboard", "pedidos", "pagamentos"].includes(activeView)) return;
+    atualizandoTelaAdmin = true;
+    try {
+        if (activeView === "dashboard") await carregarDashboard();
+        if (activeView === "pedidos") await carregarPedidos();
+        if (activeView === "pagamentos") await carregarPagamentos();
+    } catch (erro) {
+        if (erro.sessaoEncerrada) return;
+        setFeedback(appFeedback, "Nao foi possivel atualizar a tela: " + erro.message, "error");
+    } finally {
+        atualizandoTelaAdmin = false;
+    }
+}
+document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") void atualizarTelaAdminEmSegundoPlano();
+});
+window.setInterval(() => void atualizarTelaAdminEmSegundoPlano(), 30000);
 
 void carregarNomeAppPublico();
 void iniciarAdmin();

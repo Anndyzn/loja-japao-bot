@@ -2,8 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { formatarCpf, formatarTelefone, validarCamposConta, erroCpf } from '../public/loja/conta-formulario.js';
 import { validarCpf } from '../src/utils/cpf.ts';
+import { validarCadastroConta, validarSenhaCliente } from '../src/services/conta-cliente.service.ts';
 import { contaApi } from '../public/loja/conta-api.js';
-const dados = { nome: 'Cliente Teste', cpf: '11144477735', telefone: '11911112222', email: 'teste@example.com', senha: 'Senha-teste-123', confirmacao: 'Senha-teste-123' };
+const dados = { nome: 'Cliente Teste', cpf: '11144477735', telefone: '11911112222', email: 'teste@example.com', senha: 'Senha-teste-123', confirmacao: 'Senha-teste-123', ciencia: 'sim' };
 test('mascaras aceitam digitacao parcial, colagem e telefone fixo ou celular', () => {
     assert.equal(formatarCpf('1114'), '111.4'); assert.equal(formatarCpf('11144477735'), '111.444.777-35');
     assert.equal(formatarCpf('111.444.777-35'), '111.444.777-35'); assert.equal(formatarCpf('abc'), '');
@@ -16,15 +17,29 @@ test('CPF confere os digitos verificadores com a mesma regra do backend', () => 
 test('cadastro indica todos os campos invalidos e permite corrigir sem perder dados', () => {
     assert.deepEqual(validarCamposConta(dados, 'registrar'), {});
     const invalidos = validarCamposConta({ nome: 'Cliente', cpf: '111', telefone: '11', email: 'invalido', senha: 'curta', confirmacao: 'outra' }, 'registrar');
-    assert.deepEqual(Object.keys(invalidos), ['nome', 'cpf', 'telefone', 'email', 'senha', 'confirmacao']);
+    assert.deepEqual(Object.keys(invalidos), ['nome', 'cpf', 'telefone', 'ciencia', 'email', 'senha', 'confirmacao']);
     assert.deepEqual(validarCamposConta({...dados, telefone: '+55 (11) 3333-4444'}, 'registrar'), {});
     assert.ok(validarCamposConta({...dados, senha: 'x'.repeat(129)}, 'registrar').senha);
+    assert.ok(validarCamposConta({...dados, ciencia: undefined}, 'registrar').ciencia);
 });
 test('login nao exige campos de cadastro; ativacao exige senha e confirmacao', () => {
     assert.deepEqual(validarCamposConta({email: dados.email, senha: 'antiga'}, 'entrar'), {});
     assert.ok(validarCamposConta({email: dados.email, senha: ''}, 'entrar').senha);
     assert.deepEqual(validarCamposConta({senha: dados.senha, confirmacao: dados.senha}, 'ativar'), {});
     assert.ok(validarCamposConta({senha: dados.senha, confirmacao: ''}, 'ativar').confirmacao);
+});
+test('cadastro e redefinicao usam a mesma regra de senha no navegador e no servidor', () => {
+    for (const senha of ['Ab1!abcd', 'Ábcdef1!']) {
+        assert.deepEqual(validarCamposConta({...dados, senha, confirmacao: senha}, 'registrar'), {});
+        assert.deepEqual(validarCamposConta({senha, confirmacao: senha}, 'ativar'), {});
+        assert.doesNotThrow(() => validarSenhaCliente(senha));
+        assert.doesNotThrow(() => validarCadastroConta({...dados, senha}));
+    }
+    for (const senha of ['Ab1!abc', 'abc1!def', 'Abcdef1g', 'Abcdef!g']) {
+        assert.ok(validarCamposConta({...dados, senha, confirmacao: senha}, 'registrar').senha);
+        assert.throws(() => validarSenhaCliente(senha));
+        assert.throws(() => validarCadastroConta({...dados, senha}), erro => Boolean(erro.campos?.senha));
+    }
 });
 test('API preserva erros por campo e tempo para nova tentativa', async () => {
     const original = globalThis.fetch;

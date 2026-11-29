@@ -19,18 +19,21 @@ test('marcadores corrompidos ou negativos nao escondem novidades',()=>{
     assert.equal(lerMarcadores('{"pedidos":-1,"clientes":999999999999}').pedidos,0);
     assert.equal(lerMarcadores('null').clientes,0);
 });
-test('abrir secao nao marca leitura; chegada posterior continua nova e admins sao separados',async()=>{
+test('visitar secao marca leitura; chegada posterior continua nova e admins sao separados',async()=>{
     const t=tela();t.controlador.iniciar(1);await tick();t.controlador.selecionar('pedidos');
     assert.equal(t.el('[data-novidades="pedidos"]').textContent,'2');assert.equal(t.storage.size,0);
-    t.setTotal(3);await t.el('#novidades-vistas').click();
+    await t.controlador.marcarSecaoVista('pedidos');
     assert.equal(JSON.parse(t.storage.get('lojaAdminNovidades:1')).pedidos,2);
+    assert.equal(t.el('[data-novidades="pedidos"]').hidden,true);
+    t.setTotal(3);await t.controlador.atualizar();
     assert.equal(t.el('[data-novidades="pedidos"]').textContent,'1');assert.equal(t.el('[data-novidades="clientes"]').textContent,'3');
     t.controlador.iniciar(2);await tick();assert.equal(t.el('[data-novidades="pedidos"]').textContent,'3');
     t.controlador.iniciar(1);await tick();assert.equal(t.el('[data-novidades="pedidos"]').textContent,'1');
 });
 test('falha de consulta nao zera contadores; logout descarta resposta atrasada',async()=>{
     const t=tela();t.controlador.iniciar(1);await tick();t.controlador.selecionar('clientes');
-    t.setFalha(true);await t.controlador.atualizar();assert.equal(t.el('[data-novidades="clientes"]').textContent,'2');assert.equal(t.el('#novidades-vistas').disabled,true);
+    t.setFalha(true);await t.controlador.atualizar();assert.equal(t.el('[data-novidades="clientes"]').textContent,'2');
+    await t.controlador.marcarSecaoVista('clientes');assert.equal(t.storage.size,0);
     let concluir;t.setApi(()=>new Promise(r=>concluir=r));const consulta=t.controlador.atualizar();t.controlador.parar();
-    concluir({clientes:{novos:8,ultimoId:8}});await consulta;assert.equal(t.el('[data-novidades="clientes"]').hidden,true);assert.equal(t.el('#novidades-painel').hidden,true);
+    concluir({clientes:{novos:8,ultimoId:8}});await consulta;assert.equal(t.el('[data-novidades="clientes"]').hidden,true);
 });

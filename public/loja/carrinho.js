@@ -1,7 +1,6 @@
 import { criarTentativaCheckout } from "./checkout-tentativa.js";
 import { instalarBuscaCep, camposEnderecoConta, enderecoCompleto } from "./endereco.js";
 import { obterContaCliente } from "./conta-api.js";
-import { salvarUltimoPedido, montarAtalhoUltimoPedido } from "./pedido-sessao.js";
 import { aplicarConfiguracaoPublica } from "./configuracao.js";
 import { criarQuadroPagamento } from "./pagamento.js";
 
@@ -422,8 +421,6 @@ freteSelect.addEventListener("change", atualizarTotais);
 
 function concluirPedidoCheckout(pedido) {
     pedidoCriado = pedido;
-    const atalhoSalvo = salvarUltimoPedido(pedido.id);
-    montarAtalhoUltimoPedido(document.querySelector("#ultimo-pedido"));
     carrinho.clear();
     let carrinhoSalvo = true;
     try { salvarCarrinho(); } catch { carrinhoSalvo = false; }
@@ -432,7 +429,7 @@ function concluirPedidoCheckout(pedido) {
     renderizarPedidoCriado(pedido);
     definirEtapa("acompanhamento");
     setFeedback(`Pedido ${pedido.id} ${pedido.reutilizado ? "recuperado" : "criado"}. ${pedido.status === "pendente" ? "Aguardando pagamento. Confira as instrucoes abaixo." : "Confira o status atualizado no acompanhamento."}` +
-        (!atalhoSalvo || !carrinhoSalvo ? " Anote o numero do pedido: o navegador nao conseguiu salvar todos os dados desta sessao. Nao refaca a compra." : ""), "success");
+        (!carrinhoSalvo ? " Anote o numero do pedido: o navegador nao conseguiu atualizar o carrinho. Nao refaca a compra." : ""), "success");
     if (carrinhoSalvo) tentativaCheckout.concluir();
 }
 
@@ -536,7 +533,6 @@ clearCartButton.addEventListener("click", () => {
 });
 
 checkoutForm.addEventListener("submit", finalizarPedido);
-montarAtalhoUltimoPedido(document.querySelector("#ultimo-pedido"));
 
 try {
     await carregarContaCheckout();

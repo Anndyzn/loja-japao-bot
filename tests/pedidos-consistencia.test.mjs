@@ -7,6 +7,7 @@ if(!/^loja_japao_test_[a-f0-9]{32}$/.test(nome??'') || new URL(process.env.DATAB
 }
 const {prisma}=await import('../src/lib/prisma.ts');
 const {criarPedido:criarPedidoReal,atualizarStatusPedidoPorId:status,atualizarRastreioPedidoPorId:rastreio}=await import('../src/services/pedidos.service.ts');
+const {solicitarPosVenda,atualizarPosVenda}=await import('../src/services/pos-venda.service.ts');
 const {criarPagamento:pagar}=await import('../src/services/pagamentos.service.ts');
 const {assinarCotacaoFrete,cotarFrete,validarCotacaoFrete}=await import('../src/services/fretes.service.ts');
 const {env}=await import('../src/config/env.ts');
@@ -24,6 +25,26 @@ async function criar(p,quantidade=1){return criarPedido(cliente.id,[{produtoId:p
 async function fixture(){const p=await produto();const result=await criar(p);assert.ok(result.pedido);return {p,id:result.pedido.id};}
 async function estoque(p){return (await prisma.produto.findUniqueOrThrow({where:{id:p.id}})).estoque;}
 async function estado(id){return prisma.pedido.findUniqueOrThrow({where:{id},include:{pagamentos:true,historico:true}});}
+
+test('solicitacao de cancelamento registra atendimento sem alterar pagamento, pedido ou estoque', async()=>{
+    const {p,id}=await fixture();
+    await pagar(id,'pix');
+    const antes=await estoque(p);
+    await assert.rejects(solicitarPosVenda(id, cliente.id+999, 'cancelamento', 'Quero cancelar'), {status:404});
+    const primeira=await solicitarPosVenda(id, cliente.id, 'cancelamento', 'Quero cancelar');
+    assert.equal(primeira.criadoAgora,true);
+    const repetida=await solicitarPosVenda(id, cliente.id, 'cancelamento', 'Quero cancelar');
+    assert.equal(repetida.criadoAgora,false);
+    await assert.rejects(solicitarPosVenda(id, cliente.id, 'devolucao', null), {status:409});
+    await atualizarPosVenda(id, primeira.solicitacao.id, 'em_atendimento', null);
+    await assert.rejects(atualizarPosVenda(id, primeira.solicitacao.id, 'encerrada', 'curto'), {status:400});
+    const encerrada=await atualizarPosVenda(id, primeira.solicitacao.id, 'encerrada', 'Atendimento registrado; reembolso sera verificado.');
+    assert.equal(encerrada.status,'encerrada');
+    const pedido=await estado(id);
+    assert.equal(pedido.status,'pago');
+    assert.equal(pedido.pagamentos.length,1);
+    assert.equal(await estoque(p),antes);
+});
 
 test('duas confirmacoes simultaneas registram um unico Pix e historico',async()=>{
     const {p,id}=await fixture();const resultados=await Promise.all([pagar(id,'pix'),pagar(id,'pix')]);
@@ -310,14 +331,14 @@ test('contas de clientes e checkout autenticado via HTTP', async t => {
                 assert.equal(a.status,400);assert.ok(a.body.campos.senha);
             }
             assert.equal(await prisma.cliente.count(),antes);
-            assert.equal((await post('/conta/registrar',{...cadastro,cpf:cpfTeste(20),email:'correcao@example.com'},undefined,{headers})).status,201);
+            assert.equal((await post('/conta/registrar',{...cadastro,cpf:cpfTeste(20),email:'correcao@example.com',telefone:'11920203030'},undefined,{headers})).status,201);
             assert.equal((await post('/conta/entrar',cadastro,undefined,{headers})).status,200);
         });
         await t.test('cadastro nao herda limite de outras acoes publicas',async()=>{
             const headers={'X-Forwarded-For':'198.51.100.41'};
             for(let i=0;i<env.PUBLIC_WRITE_MAX_REQUISICOES;i++) assert.equal((await post('/teste-limite-publico',{},undefined,{headers})).status,200);
             assert.equal((await post('/teste-limite-publico',{},undefined,{headers})).status,429);
-            assert.equal((await post('/conta/registrar',{...cadastro,cpf:cpfTeste(21),email:'independente@example.com'},undefined,{headers})).status,201);
+            assert.equal((await post('/conta/registrar',{...cadastro,cpf:cpfTeste(21),email:'independente@example.com',telefone:'11921213131'},undefined,{headers})).status,201);
         });
         await t.test('envios validos repetidos continuam limitados sem bloquear login',async()=>{
             const headers={'X-Forwarded-For':'198.51.100.42'};
@@ -349,16 +370,23 @@ test('contas de clientes e checkout autenticado via HTTP', async t => {
             const rs=await Promise.all([post('/conta/registrar',{...baseCadastro,email:'concorrente1@example.com'}),post('/conta/registrar',{...baseCadastro,email:'concorrente2@example.com',telefone:'+55 11 92222-3333'})]);
             assert.deepEqual(rs.map(r=>r.status).sort(),[201,409]);assert.equal(await prisma.cliente.count(),antes+1);
         });
-        await t.test('pessoas com CPFs diferentes podem compartilhar telefone',async()=>{
+        await t.test('cadastros simultaneos com CPFs diferentes nao repetem telefone',async()=>{
+            const antes=await prisma.cliente.count();
+            const rs=await Promise.all([
+                post('/conta/registrar',{...cadastro,cpf:cpfTeste(81),email:'telefone1@example.com',telefone:'11941414141'}),
+                post('/conta/registrar',{...cadastro,cpf:cpfTeste(82),email:'telefone2@example.com',telefone:'+55 (11) 94141-4141'})
+            ]);
+            assert.deepEqual(rs.map(r=>r.status).sort(),[201,409]);assert.equal(await prisma.cliente.count(),antes+1);
+        });
+        await t.test('CPF diferente nao pode reutilizar telefone, inclusive com +55',async()=>{
             const antes=await prisma.cliente.findUniqueOrThrow({where:{id:clienteId}}),total=await prisma.cliente.count();
             const r=await post('/conta/registrar',{...cadastro,cpf:cpfTeste(3),email:'compartilhado@example.com',telefone:'+55 (11) 91111-2222'});
-            assert.equal(r.status,201);const me=await request('/conta/me',{cookie:r.cookie});assert.notEqual(me.body.cliente.id,clienteId);
-            assert.equal(await prisma.cliente.count(),total+1);assert.deepEqual(await prisma.cliente.findUniqueOrThrow({where:{id:clienteId}}),antes);
+            assert.equal(r.status,409);assert.ok(r.body.campos.telefone);
+            assert.equal(await prisma.cliente.count(),total);assert.deepEqual(await prisma.cliente.findUniqueOrThrow({where:{id:clienteId}}),antes);
         });
-        await t.test('contato antigo sem CPF ou conta nao bloqueia telefone e email novos',async()=>{
-            const antigo=await prisma.cliente.create({data:{nome:'Contato antigo',telefone:cadastro.telefone,email:'contato-antigo@example.com',endereco:'Rua antiga'}});
-            const r=await post('/conta/registrar',{...cadastro,cpf:cpfTeste(4),email:antigo.email});assert.equal(r.status,201);
-            assert.notEqual((await request('/conta/me',{cookie:r.cookie})).body.cliente.id,antigo.id);
+        await t.test('contato antigo sem CPF tambem reserva telefone',async()=>{
+            const antigo=await prisma.cliente.create({data:{nome:'Contato antigo',telefone:'(11) 94444-5555',email:'contato-antigo@example.com',endereco:'Rua antiga'}});
+            const r=await post('/conta/registrar',{...cadastro,cpf:cpfTeste(4),email:antigo.email,telefone:'11944445555'});assert.equal(r.status,409);assert.ok(r.body.campos.telefone);
             assert.deepEqual(await prisma.cliente.findUniqueOrThrow({where:{id:antigo.id}}),antigo);
         });
         await t.test('login aceita email normalizado e rejeita senha incorreta sem criar cliente',async()=>{
@@ -379,8 +407,14 @@ test('contas de clientes e checkout autenticado via HTTP', async t => {
             assert.equal(b.body.enderecoEntrega.cpf,'11144477735');
             assert.equal((await prisma.cliente.findUniqueOrThrow({where:{id:clienteId}})).endereco,'Rua segunda');
         });
+        await t.test('checkout nao permite trocar para telefone de outro cadastro',async()=>{
+            const p=await produto(),antes=await prisma.cliente.findUniqueOrThrow({where:{id:clienteId}}),pedidos=await prisma.pedido.count();
+            const r=await post('/checkout',await compra(p,{telefone:'+55 (11) 92020-3030'}),cookie);
+            assert.equal(r.status,409);assert.equal(await prisma.pedido.count(),pedidos);assert.equal(await estoque(p),5);
+            assert.deepEqual(await prisma.cliente.findUniqueOrThrow({where:{id:clienteId}}),antes);
+        });
         await t.test('endereco principal da conta e entrega alternativa preservam historico e isolamento',async()=>{
-            const perfil={...cadastro,cpf:cpfTeste(30),email:'endereco@example.com'};
+            const perfil={...cadastro,cpf:cpfTeste(30),email:'endereco@example.com',telefone:'11930303030'};
             const nova=await post('/conta/registrar',perfil);assert.equal(nova.status,201);
             const sessao=nova.cookie,id=(await request('/conta/me',{cookie:sessao})).body.cliente.id;
             const endereco={cep:'01001-000',endereco:'Rua principal',numero:'10',bairro:'Centro',cidade:'Sao Paulo',estado:'sp',complemento:'Casa',referencia:'Portao'};
@@ -394,10 +428,10 @@ test('contas de clientes e checkout autenticado via HTTP', async t => {
             const invalido=await post('/conta/endereco',{...endereco,cep:'11',estado:'XX'},sessao);assert.equal(invalido.status,400);assert.ok(invalido.body.campos.cep);assert.ok(invalido.body.campos.estado);
             assert.deepEqual(await prisma.cliente.findUniqueOrThrow({where:{id}}),antes);
             const p=await produto();
-            const corpo=await compra(p,{...endereco,cep:'01001000',estado:'SP',cpf:perfil.cpf});
+            const corpo=await compra(p,{...endereco,cep:'01001000',estado:'SP',cpf:perfil.cpf,telefone:perfil.telefone});
             const primeiro=await post('/checkout',{...corpo,enderecoEntrega:'principal'},sessao);assert.equal(primeiro.status,201);
             const principal=await prisma.cliente.findUniqueOrThrow({where:{id}});
-            const alternativo=await compra(p,{cpf:perfil.cpf,cep:'22220000',endereco:'Rua alternativa',numero:'99'});
+            const alternativo=await compra(p,{cpf:perfil.cpf,telefone:perfil.telefone,cep:'22220000',endereco:'Rua alternativa',numero:'99'});
             const segundo=await post('/checkout',{...alternativo,enderecoEntrega:'outro'},sessao);assert.equal(segundo.status,201);
             assert.equal(segundo.body.clienteId,id);assert.equal((await estado(segundo.body.id)).entregaEndereco,'Rua alternativa');assert.equal((await estado(segundo.body.id)).entregaCep,'22220000');
             assert.equal((await estado(segundo.body.id)).entregaComplemento,null);
@@ -477,7 +511,7 @@ test('contas de clientes e checkout autenticado via HTTP', async t => {
             const p=await produto(),body=await compra(p),chave=randomUUID();
             const criado=await post('/checkout',body,cookie,{headers:{'Idempotency-Key':chave}});assert.equal(criado.status,201);
             assert.equal((await request('/checkout/'+chave)).status,401);
-            const contaNova=await post('/conta/registrar',{...cadastro,cpf:cpfTeste(71),email:'outra-tentativa@example.com'});assert.equal(contaNova.status,201);
+            const contaNova=await post('/conta/registrar',{...cadastro,cpf:cpfTeste(71),email:'outra-tentativa@example.com',telefone:'11971717171'});assert.equal(contaNova.status,201);
             assert.equal((await request('/checkout/'+chave,{cookie:contaNova.cookie})).status,404);
             assert.equal((await request('/checkout/'+randomUUID(),{cookie})).status,404);
             assert.equal((await request('/checkout/invalida',{cookie})).status,400);
@@ -584,18 +618,19 @@ test('contas de clientes e checkout autenticado via HTTP', async t => {
             assert.equal((await atualizar(cpfTeste(7))).status,200);
             assert.equal((await request('/clientes/'+cliente.id,{admin:true})).body.cpf,cpfTeste(7));
         });
-        await t.test('admin distingue pessoas pelo CPF e nunca sobrescreve pelo telefone',async()=>{
+        await t.test('admin impede telefone repetido sem sobrescrever outro cliente',async()=>{
             const antes=await prisma.cliente.findUniqueOrThrow({where:{id:cliente.id}});
-            const a=await post('/clientes',{...dados,cpf:cpfTeste(8),telefone:cliente.telefone},undefined,{admin:true});assert.equal(a.status,201);assert.notEqual(a.body.id,cliente.id);
-            const b=await post('/clientes',{...dados,cpf:cpfTeste(8),telefone:'11920202020'},undefined,{admin:true});assert.equal(b.status,200);assert.equal(b.body.id,a.body.id);
-            const semCpf=await post('/clientes',{...dados,cpf:undefined,telefone:cliente.telefone},undefined,{admin:true});assert.equal(semCpf.status,201);assert.notEqual(semCpf.body.id,cliente.id);
+            const bloqueado=await post('/clientes',{...dados,cpf:cpfTeste(8),telefone:cliente.telefone},undefined,{admin:true});assert.equal(bloqueado.status,409);
+            const a=await post('/clientes',{...dados,cpf:cpfTeste(8),telefone:'11980808080'},undefined,{admin:true});assert.equal(a.status,201);assert.notEqual(a.body.id,cliente.id);
+            const b=await post('/clientes',{...dados,cpf:cpfTeste(8),telefone:'11981818181'},undefined,{admin:true});assert.equal(b.status,200);assert.equal(b.body.id,a.body.id);
+            const semCpf=await post('/clientes',{...dados,cpf:undefined,telefone:cliente.telefone},undefined,{admin:true});assert.equal(semCpf.status,409);
             assert.deepEqual(await prisma.cliente.findUniqueOrThrow({where:{id:cliente.id}}),antes);
         });
         await t.test('minhas solicitacoes isola contas, pagina e nao expoe anotacoes nem pedidos alheios',async()=>{
-            const perfil={...cadastro,cpf:cpfTeste(31),email:'solicitacoes@example.com'};
+            const perfil={...cadastro,cpf:cpfTeste(31),email:'solicitacoes@example.com',telefone:'11931313131'};
             const registro=await post('/conta/registrar',perfil);assert.equal(registro.status,201);
             const sessao=registro.cookie,id=(await request('/conta/me',{cookie:sessao})).body.cliente.id;
-            const p=await produto();const pedido=await post('/checkout',await compra(p,{cpf:perfil.cpf}),sessao);assert.equal(pedido.status,201);
+            const p=await produto();const pedido=await post('/checkout',await compra(p,{cpf:perfil.cpf,telefone:perfil.telefone}),sessao);assert.equal(pedido.status,201);
             for(let i=0;i<21;i++)await prisma.solicitacaoProduto.create({data:{clienteId:id,nomeProduto:'Solicitado '+i,descricao:'Descricao do cliente',observacaoAdmin:'CUSTO INTERNO CONFIDENCIAL',valorCotado:50,status:i===18?'em_analise':'cotada',pedidoId:i===20?pedido.body.id:i===19?primeiroPedido:null}});
             await prisma.solicitacaoProduto.create({data:{clienteId,nomeProduto:'De outro cliente',descricao:'Privado'}});
             await prisma.solicitacaoProduto.create({data:{contatoTelefone:perfil.telefone,nomeProduto:'Sem vinculo',descricao:'Privado'}});
@@ -655,13 +690,34 @@ test('cotacao explica recusa por medidas ou trecho sem expor retorno bruto do pr
 
 
 // Mercado Pago: todas as respostas externas sao simuladas e o banco e descartavel.
-const {iniciarPagamentoMp,consultarPagamentoMp,resumoMercadoPago}=await import('../src/services/mercado-pago.service.ts');
+const {iniciarPagamentoMp,consultarPagamentoMp,consultarTentativaEncerradaMp,listarTentativasMp,cancelarPedidoNaoPagoMp,reembolsarPedidoTesteMp,resumoMercadoPago}=await import('../src/services/mercado-pago.service.ts');
 function configMpTeste(){return {token:'token-ficticio-mp',origem:'https://loja.example',segredoWebhook:'segredo-webhook-teste'};}
 function criarServidorMpSimulado() {
     const orders=new Map(),chamadas=[];
+    let responder404AposReembolso=false;
     const fetchMock=mock.method(globalThis,'fetch',async(url,options)=>{
         assert.ok(url.startsWith('https://api.mercadopago.com/v1/orders'));
         chamadas.push({url,options});
+        if(options.method==='POST'&&url.endsWith('/cancel')){
+            assert.ok(options.headers['X-Idempotency-Key']);
+            const order=[...orders.values()].find(o=>url.endsWith('/'+o.id+'/cancel'));
+            assert.ok(order,'Cancela order conhecida');
+            if(!['created','action_required'].includes(order.status))return Response.json({message:'cannot_cancel_order'},{status:409});
+            order.status='canceled';order.status_detail='canceled';order.last_updated_date='2026-10-31T10:02:00.000Z';
+            return Response.json(order);
+        }
+        if(options.method==='POST'&&url.endsWith('/refund')){
+            assert.ok(options.headers['X-Idempotency-Key']);
+            assert.equal(options.body,undefined);
+            const order=[...orders.values()].find(o=>url.endsWith('/'+o.id+'/refund'));
+            assert.ok(order,'Reembolsa order conhecida');
+            if(order.status==='refunded')return Response.json({message:'order_already_refunded'},{status:409});
+            assert.equal(order.status,'processed');
+            order.status='refunded';order.status_detail='refunded';order.last_updated_date='2026-10-31T10:04:00.000Z';
+            order.transactions.refunds=[{id:'REF'+order.id.slice(6),transaction_id:order.transactions.payments[0].id,
+                amount:order.total_amount,status:'processed'}];
+            return Response.json(order,{status:201});
+        }
         if(options.method==='POST'){
             const chave=options.headers['X-Idempotency-Key'];
             if(!orders.has(chave)){
@@ -675,9 +731,10 @@ function criarServidorMpSimulado() {
         }
         const order=[...orders.values()].find(o=>url.endsWith('/'+o.id));
         assert.ok(order,'Consulta de order conhecida');
+        if(responder404AposReembolso && order.status==='refunded')return Response.json({message:'not found'},{status:404});
         return Response.json(order);
     });
-    return {orders,chamadas,restaurar:()=>fetchMock.mock.restore()};
+    return {orders,chamadas,simular404AposReembolso:()=>{responder404AposReembolso=true;},restaurar:()=>fetchMock.mock.restore()};
 }
 function aprovarOrderTeste(order){
     order.status='processed';order.status_detail='accredited';order.total_paid_amount=order.total_amount;
@@ -685,6 +742,60 @@ function aprovarOrderTeste(order){
     order.transactions={payments:[{id:'PAY'+order.id.slice(6),amount:order.total_amount,paid_amount:order.total_amount,
         status:'processed',status_detail:'accredited',payment_method:{type:'credit_card',id:'visa'}}]};
 }
+test('reembolso total MP de teste exige solicitacao, confirma API e devolve estoque uma vez',async()=>{
+    const anterior=env.MERCADO_PAGO;env.MERCADO_PAGO=configMpTeste();const mp=criarServidorMpSimulado();
+    try {
+        const {id,p}=await fixture();await iniciarPagamentoMp(id,cliente.id);
+        const order=[...mp.orders.values()][0];aprovarOrderTeste(order);await consultarPagamentoMp(id);
+        await assert.rejects(reembolsarPedidoTesteMp(id,999999),/nao encontrado/);
+        const solicitacao=(await solicitarPosVenda(id,cliente.id,'cancelamento','Quero cancelar')).solicitacao;
+        await prisma.reembolsoMercadoPago.create({data:{pedidoId:id,solicitacaoId:solicitacao.id,chave:randomUUID(),orderId:order.id}});
+        await assert.rejects(atualizarPosVenda(id,solicitacao.id,'encerrada','Reembolso ja foi solicitado ao provedor.'),/Aguarde a confirmacao/);
+        const resultado=await reembolsarPedidoTesteMp(id,solicitacao.id);
+        assert.equal(resultado.confirmado,true);
+        assert.equal((await estado(id)).status,'cancelado');
+        assert.equal((await estado(id)).pagamentos[0].status,'reembolsado');
+        assert.equal(await estoque(p),5);
+        assert.equal((await prisma.solicitacaoPosVenda.findUniqueOrThrow({where:{id:solicitacao.id}})).status,'encerrada');
+        assert.equal((await prisma.reembolsoMercadoPago.findUniqueOrThrow({where:{pedidoId:id}})).status,'confirmado');
+        assert.equal(mp.chamadas.filter(c=>c.url.endsWith('/refund')).length,1);
+        const consultasAntes=mp.chamadas.length;
+        mp.simular404AposReembolso();
+        await consultarPagamentoMp(id);
+        assert.equal(mp.chamadas.length,consultasAntes);
+        assert.equal(await estoque(p),5);
+        assert.equal((await estado(id)).historico.filter(h=>h.descricao.includes('Reembolso total')).length,1);
+    }finally{mp.restaurar();env.MERCADO_PAGO=anterior;}
+});
+test('reembolso de pedido internacional direto nao aumenta estoque local',async()=>{
+    const anterior=env.MERCADO_PAGO;env.MERCADO_PAGO=configMpTeste();const mp=criarServidorMpSimulado();
+    try {
+        const p=await prisma.produto.create({data:{nome:'Encomenda direta',preco:100,estoque:3,tipoEnvio:'internacional_direto',publicadoNaLoja:false}});
+        const pedido=(await criarPedidoReal(cliente.id,[{produtoId:p.id,quantidade:1}],undefined,
+            {tipoEnvio:'internacional_direto',permitirProdutoInterno:true,freteInternacionalValor:45,clienteCienteTaxasImportacao:true})).pedido;
+        assert.ok(pedido);assert.equal(await estoque(p),3);
+        await iniciarPagamentoMp(pedido.id,cliente.id);
+        const order=[...mp.orders.values()][0];aprovarOrderTeste(order);await consultarPagamentoMp(pedido.id);
+        const solicitacao=(await solicitarPosVenda(pedido.id,cliente.id,'cancelamento',null)).solicitacao;
+        assert.equal((await reembolsarPedidoTesteMp(pedido.id,solicitacao.id)).confirmado,true);
+        assert.equal(await estoque(p),3);
+        assert.equal((await estado(pedido.id)).status,'cancelado');
+    }finally{mp.restaurar();env.MERCADO_PAGO=anterior;}
+});
+test('cobranca em revisao nao inicia reembolso nem prende a solicitacao',async()=>{
+    const anterior=env.MERCADO_PAGO;env.MERCADO_PAGO=configMpTeste();const mp=criarServidorMpSimulado();
+    try {
+        const {id}=await fixture();await iniciarPagamentoMp(id,cliente.id);
+        const order=[...mp.orders.values()][0];aprovarOrderTeste(order);await consultarPagamentoMp(id);
+        const solicitacao=(await solicitarPosVenda(id,cliente.id,'cancelamento',null)).solicitacao;
+        order.status_detail='partially_refunded';
+        await assert.rejects(reembolsarPedidoTesteMp(id,solicitacao.id),/Cobranca em revisao/);
+        assert.equal(await prisma.reembolsoMercadoPago.count({where:{pedidoId:id}}),0);
+        assert.equal(mp.chamadas.filter(c=>c.url.endsWith('/refund')).length,0);
+        const encerrada=await atualizarPosVenda(id,solicitacao.id,'encerrada','Pagamento requer revisao manual no provedor.');
+        assert.equal(encerrada.status,'encerrada');
+    }finally{mp.restaurar();env.MERCADO_PAGO=anterior;}
+});
 test('MP cria uma tentativa por pedido, soma frete e protege dono, Pix manual e envio',async()=>{
     const anterior=env.MERCADO_PAGO;env.MERCADO_PAGO=configMpTeste();const mp=criarServidorMpSimulado();
     try {
@@ -713,6 +824,44 @@ test('MP cria uma tentativa por pedido, soma frete e protege dono, Pix manual e 
         assert.ok((await status(id,'enviado')).mensagemErro.includes('TESTE'));
     } finally {mp.restaurar();env.MERCADO_PAGO=anterior;}
 });
+test('MP aceita recusas sem valor antes de uma aprovacao, mas revisa creditos ambiguos',async()=>{
+    const anterior=env.MERCADO_PAGO;env.MERCADO_PAGO=configMpTeste();const mp=criarServidorMpSimulado();
+    try {
+        const primeiro=await fixture();await iniciarPagamentoMp(primeiro.id,cliente.id);
+        const order=[...mp.orders.values()][0];aprovarOrderTeste(order);
+        const aprovada=order.transactions.payments[0];
+        order.transactions.payments=[
+            {id:aprovada.id+'A',amount:order.total_amount,status:'failed',status_detail:'rejected_by_issuer',payment_method:{type:'credit_card',id:'visa'}},
+            {id:aprovada.id+'B',amount:order.total_amount,paid_amount:'0.00',status:'failed',status_detail:'rejected_by_issuer',payment_method:{type:'credit_card',id:'visa'}},
+            aprovada
+        ];
+        await consultarPagamentoMp(primeiro.id,cliente.id);
+        const pago=await estado(primeiro.id);
+        assert.equal(pago.status,'pago');assert.equal(pago.pagamentos.length,1);
+        assert.equal(pago.pagamentos[0].mercadoPagoId,aprovada.id);
+        assert.equal((await resumoMercadoPago(primeiro.id)).revisao,false);
+        const diagnostico=await listarTentativasMp(primeiro.id);
+        assert.equal(diagnostico.tentativas.length,1);
+        assert.deepEqual(diagnostico.tentativas[0].transacoes.map(t=>t.status),['failed','failed','processed']);
+        assert.equal(diagnostico.tentativas[0].totalPago,28.75);
+        assert.equal(JSON.stringify(diagnostico).includes('payment_method'),false);
+
+        const segundo=await fixture();await iniciarPagamentoMp(segundo.id,cliente.id);
+        const dupla=[...mp.orders.values()][1];aprovarOrderTeste(dupla);
+        dupla.transactions.payments.push({...dupla.transactions.payments[0],id:dupla.transactions.payments[0].id+'B'});
+        await consultarPagamentoMp(segundo.id,cliente.id);
+        assert.equal((await estado(segundo.id)).pagamentos.length,0);
+        assert.equal((await resumoMercadoPago(segundo.id)).revisao,true);
+
+        const terceiro=await fixture();await iniciarPagamentoMp(terceiro.id,cliente.id);
+        const estranho=[...mp.orders.values()][2];aprovarOrderTeste(estranho);
+        estranho.transactions.payments.push({id:estranho.transactions.payments[0].id+'C',amount:estranho.total_amount,
+            paid_amount:'1.00',status:'failed',status_detail:'rejected_by_issuer',payment_method:{type:'credit_card',id:'visa'}});
+        await consultarPagamentoMp(terceiro.id,cliente.id);
+        assert.equal((await estado(terceiro.id)).pagamentos.length,0);
+        assert.equal((await resumoMercadoPago(terceiro.id)).revisao,true);
+    }finally{mp.restaurar();env.MERCADO_PAGO=anterior;}
+});
 test('MP timeout preserva chave e corpo para retentar; pago/cancelado nao criam cobranca',async()=>{
     const anterior=env.MERCADO_PAGO;env.MERCADO_PAGO=configMpTeste();
     const f=await fixture();let primeiroCorpo,primeiraChave;
@@ -731,6 +880,81 @@ test('MP timeout preserva chave e corpo para retentar; pago/cancelado nao criam 
             assert.equal(await prisma.cobrancaMercadoPago.count({where:{pedidoId:novo.id}}),0);
         }
     } finally {mp.restaurar();env.MERCADO_PAGO=anterior;}
+});
+test('MP recusado permite duas novas tentativas no mesmo pedido, sem duplicar estoque',async()=>{
+    const anterior=env.MERCADO_PAGO;env.MERCADO_PAGO=configMpTeste();const mp=criarServidorMpSimulado();
+    try {
+        const {id,p}=await fixture();
+        await iniciarPagamentoMp(id,cliente.id);
+        const primeira=[...mp.orders.values()][0];
+        primeira.status='failed';primeira.status_detail='rejected_by_issuer';
+        primeira.last_updated_date='2026-10-31T10:01:00.000Z';
+        await consultarPagamentoMp(id,cliente.id);
+        const respostas=await Promise.all([iniciarPagamentoMp(id,cliente.id),iniciarPagamentoMp(id,cliente.id)]);
+        assert.equal(respostas[0].url,respostas[1].url);
+        assert.equal(mp.orders.size,2);
+        assert.equal(await prisma.cobrancaMercadoPagoEncerrada.count({where:{pedidoId:id}}),1);
+        const diagnostico=await listarTentativasMp(id);
+        assert.deepEqual(diagnostico.tentativas.map(t=>t.status),['failed','created']);
+        assert.equal((await estado(id)).status,'pendente');assert.equal(await estoque(p),4);
+        const segunda=[...mp.orders.values()][1];
+        segunda.status='canceled';segunda.status_detail='canceled';
+        segunda.last_updated_date='2026-10-31T10:02:00.000Z';
+        await consultarPagamentoMp(id,cliente.id);
+        await iniciarPagamentoMp(id,cliente.id);
+        assert.equal(mp.orders.size,3);
+        const terceira=[...mp.orders.values()][2];
+        terceira.status='failed';terceira.status_detail='processing_error';
+        terceira.last_updated_date='2026-10-31T10:03:00.000Z';
+        await consultarPagamentoMp(id,cliente.id);
+        await assert.rejects(iniciarPagamentoMp(id,cliente.id),/Limite de tentativas/);
+        assert.equal(mp.orders.size,3);
+        assert.equal(await prisma.cobrancaMercadoPagoEncerrada.count({where:{pedidoId:id}}),2);
+        assert.equal(await estoque(p),4);
+    }finally{mp.restaurar();env.MERCADO_PAGO=anterior;}
+});
+test('MP cancela somente pedido sem pagamento confirmado e devolve estoque uma vez',async()=>{
+    const anterior=env.MERCADO_PAGO;env.MERCADO_PAGO=configMpTeste();const mp=criarServidorMpSimulado();
+    try {
+        const aberto=await fixture();await iniciarPagamentoMp(aberto.id,cliente.id);
+        assert.match((await status(aberto.id,'cancelado')).mensagemErro,/cancelamento Mercado Pago/);
+        const cancelado=await cancelarPedidoNaoPagoMp(aberto.id);
+        assert.equal(cancelado.pedido.status,'cancelado');
+        assert.equal((await estado(aberto.id)).pagamentos.length,0);
+        assert.equal(await estoque(aberto.p),5);
+        assert.equal((await estado(aberto.id)).historico.filter(h=>h.status==='cancelado').length,1);
+
+        const recusado=await fixture();await iniciarPagamentoMp(recusado.id,cliente.id);
+        const orderRecusada=[...mp.orders.values()][1];
+        orderRecusada.status='failed';orderRecusada.status_detail='rejected_by_issuer';
+        orderRecusada.last_updated_date='2026-10-31T10:01:00.000Z';
+        await cancelarPedidoNaoPagoMp(recusado.id);
+        assert.equal((await estado(recusado.id)).status,'cancelado');
+        assert.equal(await estoque(recusado.p),5);
+
+        const pago=await fixture();await iniciarPagamentoMp(pago.id,cliente.id);
+        const orderPaga=[...mp.orders.values()][2];aprovarOrderTeste(orderPaga);
+        await assert.rejects(cancelarPedidoNaoPagoMp(pago.id),/valor pago/);
+        assert.equal((await estado(pago.id)).status,'pendente');
+        assert.equal(await estoque(pago.p),4);
+    }finally{mp.restaurar();env.MERCADO_PAGO=anterior;}
+});
+test('MP bloqueia novas cobrancas se uma tentativa antiga for aprovada tardiamente',async()=>{
+    const anterior=env.MERCADO_PAGO;env.MERCADO_PAGO=configMpTeste();const mp=criarServidorMpSimulado();
+    try {
+        const {id,p}=await fixture();await iniciarPagamentoMp(id,cliente.id);
+        const primeira=[...mp.orders.values()][0];
+        primeira.status='failed';primeira.status_detail='rejected_by_issuer';
+        primeira.last_updated_date='2026-10-31T10:01:00.000Z';
+        await consultarPagamentoMp(id,cliente.id);await iniciarPagamentoMp(id,cliente.id);
+        aprovarOrderTeste(primeira);primeira.last_updated_date='2026-10-31T10:03:00.000Z';
+        await consultarTentativaEncerradaMp(primeira.id);
+        assert.equal((await resumoMercadoPago(id)).revisao,true);
+        await assert.rejects(iniciarPagamentoMp(id,cliente.id),/revisao/);
+        assert.equal((await estado(id)).pagamentos.length,0);
+        assert.equal(await estoque(p),4);
+        assert.equal(mp.orders.size,2);
+    }finally{mp.restaurar();env.MERCADO_PAGO=anterior;}
 });
 test('MP nao aprova pendente, parcial, order divergente, vendedor ou moeda errados',async()=>{
     const anterior=env.MERCADO_PAGO;env.MERCADO_PAGO=configMpTeste();const mp=criarServidorMpSimulado();
@@ -791,6 +1015,8 @@ test('webhook MP exige assinatura e consulta API; corpo forged nao confirma paga
         assert.equal((await enviar(assinatura)).status,200);
         assert.equal((await enviar(assinatura)).status,200);
         assert.equal((await estado(id)).pagamentos.length,1);
+        assert.equal((await realFetch(base+'/admin/pedidos/'+id+'/tentativas')).status,401);
+        assert.equal((await realFetch(base+'/admin/pedidos/'+id+'/cancelar',{method:'POST'})).status,401);
         assert.equal((await realFetch(base+'/pedidos/'+id+'/iniciar',{method:'POST',headers:{'Content-Type':'application/json','X-Loja-Cliente':'1'},body:'{}'})).status,401);
     } finally {
         servidor.closeAllConnections();await new Promise(resolve=>servidor.close(resolve));

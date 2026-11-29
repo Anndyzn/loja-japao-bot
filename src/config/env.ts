@@ -125,6 +125,14 @@ function obterSegredoToken(producao: boolean) {
     return segredo;
 }
 
+function obterEmailContato(producao: boolean) {
+    const email = process.env.LOJA_CONTATO_EMAIL?.trim() || (producao ? "" : "enviatudojapao@gmail.com");
+    if ((!email && producao) || (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
+        throw new Error("Configure LOJA_CONTATO_EMAIL com um e-mail publico valido antes de publicar.");
+    }
+    return email;
+}
+
 carregarEnvLocal();
 
 const nodeEnv = process.env.NODE_ENV?.trim() || "development";
@@ -137,6 +145,7 @@ export const env = {
     IS_PRODUCTION: producao,
     PORT: obterPorta(),
     APP_NOME: obterTextoOpcional("APP_NOME", "HK Nippon store"),
+    LOJA_CONTATO_EMAIL: obterEmailContato(producao),
     LOJA_HERO_ETIQUETA: obterTextoOpcional("LOJA_HERO_ETIQUETA", "Importados do Japao"),
     LOJA_HERO_TITULO: obterTextoOpcional("LOJA_HERO_TITULO", "Doces, presentes e achadinhos japoneses"),
     LOJA_HERO_DESCRICAO: obterTextoOpcional("LOJA_HERO_DESCRICAO", "Produtos selecionados para montar seu pedido com calma e finalizar em uma tela separada."),

@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 
 const source = await readFile(new URL('../public/admin/app.js', import.meta.url), 'utf8');
 const trecho = source.slice(source.indexOf('function criarRastreioPedido('), source.indexOf('function criarHistoricoPedido('));
-const proximaAcao = source.slice(source.indexOf('function obterProximaAcaoPedido('), source.indexOf('function criarCelulaProximaAcaoPedido('));
+const proximaAcao = source.slice(source.indexOf('function tempoEsperaPagamento('), source.indexOf('function criarCelulaProximaAcaoPedido('));
 class Elemento {
     children = []; events = {}; dataset = {}; textContent = ''; value = ''; disabled = false;
     constructor(tag) { this.tag = tag; }
@@ -69,6 +69,17 @@ test('pendente e cancelado mostram entrega mas nao oferecem edicao; enviado perm
     }
     const t = tela({status: 'enviado', transportadora: 'Correios', codigoRastreio: 'SALVO'});
     assert.ok(t.form); assert.equal(t.botao('Marcar como enviado'), undefined);
+});
+
+test('pedido Mercado Pago de teste nao oferece envio e identifica pagamento pendente', () => {
+    const pendente = tela({status: 'pendente', pagamentoMercadoPagoIniciado: true});
+    assert.equal(pendente.acao().texto, 'Verificar Mercado Pago');
+    const revisao = tela({status: 'pendente', pagamentoMercadoPagoIniciado: true, pagamentoMercadoPagoEmRevisao: true});
+    assert.equal(revisao.acao().texto, 'Mercado Pago em revisao');
+    const pago = tela({status: 'pago', pagamentoMercadoPagoIniciado: true, transportadora: 'Correios', codigoRastreio: 'TESTE123'});
+    assert.equal(pago.form, undefined);
+    assert.equal(pago.acao().texto, 'Pagamento de teste');
+    assert.match(pago.texto(), /nao postar nem enviar mercadoria real/);
 });
 
 test('alteracoes sem salvar bloqueiam envio; salvar libera e mantem acao separada', async () => {

@@ -50,8 +50,8 @@ async function responderListagemPedidos(req: Request, res: Response, clienteId?:
     if (precisaAcao !== undefined && precisaAcao !== "true" && precisaAcao !== "false") {
         return res.status(400).json({ mensagem: "precisaAcao deve ser true ou false" });
     }
-    if (acao !== undefined && (typeof acao !== "string" || !["pix", "rastreio", "envio"].includes(acao))) {
-        return res.status(400).json({ mensagem: "Acao deve ser pix, rastreio ou envio" });
+    if (acao !== undefined && (typeof acao !== "string" || !["pix", "rastreio", "envio", "pos_venda"].includes(acao))) {
+        return res.status(400).json({ mensagem: "Acao deve ser pix, rastreio, envio ou pos_venda" });
     }
     if (ciclo !== undefined && (typeof ciclo !== "string" || !["ativos", "finalizados", "todos"].includes(ciclo))) {
         return res.status(400).json({ mensagem: "Ciclo deve ser ativos, finalizados ou todos" });

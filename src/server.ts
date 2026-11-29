@@ -68,6 +68,14 @@ app.get("/loja/conta", (_req, res) => {
     res.setHeader("Cache-Control", "no-store");
     res.sendFile("conta.html", { root: "public/loja" });
 });
+app.get("/loja/privacidade", (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.sendFile("privacidade.html", { root: "public/loja" });
+});
+app.get("/loja/atendimento", (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.sendFile("atendimento.html", { root: "public/loja" });
+});
 
 const PORT = env.PORT;
 

@@ -79,3 +79,14 @@ test('tentativa salva sem link nao oferece continuar ou verificar; erro preserva
     assert.equal(pronta.find(n=>n.textContent==='Continuar no Mercado Pago').hidden,false);
     assert.equal(pronta.find(n=>n.textContent==='Verificar pagamento').hidden,false);
 });
+
+test('pagamento recusado oferece nova tentativa no mesmo pedido; revisao bloqueia',()=>{
+    const recusado={...pedido,mercadoPago:{...pedido.mercadoPago,iniciada:true,linkCriado:true,status:'failed',podeTentarNovamente:true}};
+    const botoes=arvore(criarQuadroPagamento(recusado)).filter(n=>n.tag==='button');
+    assert.equal(botoes[0].textContent,'Tentar pagar novamente');
+    assert.equal(botoes[0].hidden,false);
+    const semTentativas={...recusado,mercadoPago:{...recusado.mercadoPago,podeTentarNovamente:false}};
+    assert.equal(arvore(criarQuadroPagamento(semTentativas)).find(n=>n.textContent==='Tentar pagar novamente').hidden,true);
+    const emRevisao={...recusado,mercadoPago:{...recusado.mercadoPago,revisao:true}};
+    assert.equal(arvore(criarQuadroPagamento(emRevisao)).find(n=>n.textContent==='Tentar pagar novamente').hidden,true);
+});

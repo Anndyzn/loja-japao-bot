@@ -22,6 +22,14 @@ let consultaPedidos = 0;
 let pagina = 1, totalPaginas = 0;
 function mostrar(id, ativo) { el(id).classList.toggle("hidden", !ativo); }
 function formulario(dados) { return Object.fromEntries(new FormData(dados)); }
+function selecionarAreaConta() {
+    const secao = ({"#meu-endereco":"meu-endereco", "#endereco":"meu-endereco", "#minhas-solicitacoes":"minhas-solicitacoes"})[location.hash] || "meus-pedidos";
+    for (const id of ["meus-pedidos", "meu-endereco", "minhas-solicitacoes"]) el(id).hidden = id !== secao;
+    for (const link of document.querySelectorAll(".conta-atalhos a")) {
+        if (link.getAttribute("href") === "#" + secao) link.setAttribute("aria-current", "page");
+        else link.removeAttribute("aria-current");
+    }
+}
 async function listarPedidos() {
     const consulta = ++consultaPedidos;
     const lista = el("conta-pedidos"); lista.replaceChildren();
@@ -62,8 +70,7 @@ async function carregar() {
     mostrar("conta-acesso",!conta);mostrar("conta-logada",!!conta);mostrar("conta-ativar",false);
     if (conta && destinoAposLogin() !== "/loja") { location.replace(destinoAposLogin());return; }
     if (conta) {enderecoConta.carregar(conta.cliente);el("conta-nome").textContent = "Olá, " + conta.cliente.nome + "!";el("conta-email").textContent = conta.emailLogin;el("conta-avatar").textContent = conta.cliente.nome.trim().split(/\s+/).slice(0,2).map(parte=>parte[0]).join("").toLocaleUpperCase("pt-BR");await Promise.all([listarPedidos(), solicitacoesConta.iniciar()]);
-        const ancora = location.hash.slice(1);
-        if (["minhas-solicitacoes", "meus-pedidos", "meu-endereco"].includes(ancora)) el(ancora).scrollIntoView({ block: "start" });
+        selecionarAreaConta();
     }
 }
 for (const [id,rota] of [["conta-entrar","entrar"],["conta-cadastro","registrar"],["conta-ativar","redefinir-senha"]]) {
@@ -79,7 +86,7 @@ for (const [id,rota] of [["conta-entrar","entrar"],["conta-cadastro","registrar"
         feedback("");
         if (!validacao.validar()) { avisar("Confira os campos destacados antes de continuar.", true); return; }
         const dados = formulario(form);
-        delete dados.confirmacao;if (rota === "redefinir-senha") dados.token = recuperacao;
+        delete dados.confirmacao;delete dados.ciencia;if (rota === "redefinir-senha") dados.token = recuperacao;
         form.inert=true;form.setAttribute("aria-busy", "true");avisar("Aguarde...");
         try {
             await contaApi("/conta/" + rota,dados);consultaPedidos++;recuperacao=null;pagina=1;form.reset();esquecerUltimoPedido();
@@ -120,7 +127,7 @@ for (const [id,delta] of [["pedidos-anterior",-1],["pedidos-proximo",1]]) el(id)
     el("pedidos-anterior").disabled=el("pedidos-proximo").disabled=true;
     const anterior=pagina;pagina=Math.max(1,pagina+delta);try{await listarPedidos();}catch(erro){pagina=anterior;feedback(erro.message);}finally{el("pedidos-anterior").disabled=pagina<=1;el("pedidos-proximo").disabled=pagina>=totalPaginas;}
 });
-window.addEventListener("hashchange", () => { if (receberRecuperacao()) void carregar().catch(erro => feedback(erro.message)); });
+window.addEventListener("hashchange", () => { if (receberRecuperacao()) void carregar().catch(erro => feedback(erro.message)); else selecionarAreaConta(); });
 try {await carregar();}catch(erro){feedback(erro.message);}
 
 const recuperarForm = el("conta-recuperar");

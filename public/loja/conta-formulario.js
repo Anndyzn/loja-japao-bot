@@ -26,17 +26,23 @@ export function erroCpf(valor) {
     }
     return "";
 }
+function senhaNovaValida(senha) {
+    return typeof senha === "string" && Array.from(senha).length >= 8 && Array.from(senha).length <= 128
+        && /\p{Lu}/u.test(senha) && /[0-9]/.test(senha) && /[\p{P}\p{S}]/u.test(senha);
+}
 export function validarCamposConta(dados, modo) {
     const erros = {};
     if (modo === "registrar") {
         if (typeof dados.nome !== "string" || dados.nome.trim().split(/\s+/).length < 2 || dados.nome.length > 120) erros.nome = "Informe seu nome e sobrenome (até 120 caracteres).";
         const cpf = erroCpf(dados.cpf); if (cpf) erros.cpf = cpf;
         if (!/^\d{10,11}$/.test(telefoneNacional(dados.telefone))) erros.telefone = "Informe o DDD e o telefone: 10 ou 11 números.";
+        if (dados.ciencia !== "sim") erros.ciencia = "Leia as informações antes de criar sua conta.";
     }
     if (modo !== "ativar" && (typeof dados.email !== "string" || dados.email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(dados.email.trim()))) erros.email = "Informe um e-mail válido, como nome@exemplo.com.";
     if (modo === "recuperar") return erros;
     if (!dados.senha) erros.senha = modo === "entrar" ? "Informe sua senha." : "Crie uma senha de 10 a 128 caracteres.";
-    else if (dados.senha.length > 128 || (modo !== "entrar" && dados.senha.length < 10)) erros.senha = "Use entre 10 e 128 caracteres.";
+    else if (modo !== "entrar" && !senhaNovaValida(dados.senha)) erros.senha = "Use de 8 a 128 caracteres, com uma letra maiúscula, um número e um símbolo.";
+    else if (dados.senha.length > 128) erros.senha = "Senha longa demais (máximo de 128 caracteres).";
     if (modo !== "entrar") {
         if (!dados.confirmacao) erros.confirmacao = "Repita a senha para confirmar.";
         else if (dados.senha !== dados.confirmacao) erros.confirmacao = "As senhas precisam ser iguais.";

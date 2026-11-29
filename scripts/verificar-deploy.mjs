@@ -343,6 +343,19 @@ function validarConfiguracaoPublicaLoja() {
     validarCorHex("LOJA_COR_PRINCIPAL_ESCURO");
 }
 
+function validarContatoPublico() {
+    const email = obterVariavel("LOJA_CONTATO_EMAIL");
+    if (!email && obterVariavel("NODE_ENV") === "production") {
+        erros.push("LOJA_CONTATO_EMAIL deve ser configurado para publicar o canal de atendimento e privacidade");
+    } else if (!email) {
+        avisos.push("LOJA_CONTATO_EMAIL usa o contato padrao apenas no desenvolvimento");
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        erros.push("LOJA_CONTATO_EMAIL deve ser um e-mail valido");
+    } else {
+        oks.push("LOJA_CONTATO_EMAIL configurado");
+    }
+}
+
 function imprimirResultado() {
     console.log("Verificacao de deploy");
     console.log("");
@@ -387,6 +400,7 @@ validarPixManual();
 validarFrete();
 validarRecuperacaoSenha();
 validarConfiguracaoPublicaLoja();
+validarContatoPublico();
 validarBooleano("TRUST_PROXY");
 validarBooleano("LOG_REQUESTS");
 validarInteiroPositivo("PORT");

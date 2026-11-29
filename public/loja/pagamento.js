@@ -20,18 +20,22 @@ export function criarQuadroPagamento(pedido) {
     const id = pedido.pedidoId ?? pedido.id;
     const abrir = document.createElement("button");
     abrir.type = "button";
-    abrir.textContent = mp.linkCriado ? "Continuar no Mercado Pago" : "Testar pagamento no Mercado Pago";
+    abrir.textContent = ["failed", "canceled"].includes(mp.status) ? "Tentar pagar novamente" :
+        mp.linkCriado ? "Continuar no Mercado Pago" : "Testar pagamento no Mercado Pago";
     const consultar = document.createElement("button");
     consultar.type = "button";
     consultar.className = "secondary-button";
     consultar.textContent = "Verificar pagamento";
-    const encerrada = ["processed", "failed", "canceled", "refunded"].includes(mp.status);
-    abrir.hidden = pedido.status !== "pendente" || mp.revisao || encerrada;
+    const encerrada = ["processed", "refunded"].includes(mp.status);
+    abrir.hidden = pedido.status !== "pendente" || mp.revisao || encerrada ||
+        (["failed", "canceled"].includes(mp.status) && mp.podeTentarNovamente === false);
     consultar.hidden = !mp.linkCriado;
     abrir.disabled = consultar.disabled = !mp.disponivel;
     const instrucao = document.createElement("p");
     instrucao.className = "result-text";
     instrucao.textContent = !mp.disponivel ? "Consulta temporariamente indisponível. Não faça outro pagamento." :
+        ["failed", "canceled"].includes(mp.status) && mp.podeTentarNovamente === false ? "Limite de tentativas atingido. Fale com a loja para continuar." :
+        ["failed", "canceled"].includes(mp.status) ? "A tentativa anterior foi encerrada. Ao tentar novamente, a loja confere o status e cria outro link para este pedido." :
         mp.linkCriado ? "O pagamento abre em outra aba. Depois, volte à aba da loja para acompanhar o pedido." :
         "Clique em Testar pagamento no Mercado Pago. A página de pagamento abrirá em outra aba.";
     abrir.addEventListener("click", async () => {
@@ -66,7 +70,10 @@ export function criarQuadroPagamento(pedido) {
             const resultado = await contaApi("/mercado-pago/pedidos/" + id + "/consultar", {});
             feedback.textContent = resultado.mensagem;
             abrir.hidden = resultado.status !== "pendente" || resultado.mercadoPago?.revisao ||
-                ["processed", "failed", "canceled", "refunded"].includes(resultado.mercadoPago?.status);
+                ["processed", "refunded"].includes(resultado.mercadoPago?.status) ||
+                (["failed", "canceled"].includes(resultado.mercadoPago?.status) && resultado.mercadoPago?.podeTentarNovamente === false);
+            abrir.textContent = ["failed", "canceled"].includes(resultado.mercadoPago?.status)
+                ? "Tentar pagar novamente" : "Continuar no Mercado Pago";
             if (resultado.status !== pedido.status)
                 location.assign("/loja/acompanhamento?pedido=" + encodeURIComponent(id));
         } catch (erro) { feedback.textContent = erro.message; }

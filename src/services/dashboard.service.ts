@@ -1,6 +1,14 @@
 import { prisma } from "../lib/prisma.js";
 
 export async function obterResumoDashboard() {
+    const limiteRevisaoPagamento = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const incluirClientePedido = {
+        cobrancaMercadoPago: { select: { revisao: true } },
+        solicitacoesPosVenda: { where: { status: { not: "encerrada" } }, select: { id: true }, take: 1 },
+        cliente: {
+            select: { id: true, nome: true, telefone: true }
+        }
+    };
     const [
         totalProdutos,
         produtosComEstoqueBaixo,
@@ -11,6 +19,8 @@ export async function obterResumoDashboard() {
         pedidosEnviados,
         pedidosAguardandoRastreio,
         pedidosProntosParaEnvio,
+        pedidosPosVenda,
+        pedidosComAcaoTotal,
         faturamentoConfirmado,
         totalPagamentos,
         pagamentosAprovados,
@@ -48,6 +58,7 @@ export async function obterResumoDashboard() {
         prisma.pedido.count({
             where: {
                 status: "pago",
+                cobrancaMercadoPago: { is: null },
                 OR: [
                     {
                         transportadora: null
@@ -61,6 +72,7 @@ export async function obterResumoDashboard() {
         prisma.pedido.count({
             where: {
                 status: "pago",
+                cobrancaMercadoPago: { is: null },
                 transportadora: {
                     not: null
                 },
@@ -69,6 +81,12 @@ export async function obterResumoDashboard() {
                 }
             }
         }),
+        prisma.pedido.count({ where: { solicitacoesPosVenda: { some: { status: { not: "encerrada" } } } } }),
+        prisma.pedido.count({ where: { OR: [
+            { solicitacoesPosVenda: { some: { status: { not: "encerrada" } } } },
+            { status: "pendente" },
+            { status: "pago", cobrancaMercadoPago: { is: null } }
+        ] } }),
         prisma.pedido.aggregate({
             _sum: {
                 total: true
@@ -108,26 +126,13 @@ export async function obterResumoDashboard() {
                 criadoEm: "desc"
             }
         }),
-        prisma.pedido.findMany({
-            take: 10,
-            where: {
-                status: {
-                    in: ["pendente", "pago"]
-                }
-            },
-            include: {
-                cliente: {
-                    select: {
-                        id: true,
-                        nome: true,
-                        telefone: true
-                    }
-                }
-            },
-            orderBy: {
-                criadoEm: "desc"
-            }
-        }),
+        Promise.all([
+            prisma.pedido.findMany({ take: 3, where: { solicitacoesPosVenda: { some: { status: { not: "encerrada" } } } }, include: incluirClientePedido, orderBy: { criadoEm: "asc" } }),
+            prisma.pedido.findMany({ take: 2, where: { status: "pendente", criadoEm: { lte: limiteRevisaoPagamento } }, include: incluirClientePedido, orderBy: { criadoEm: "asc" } }),
+            prisma.pedido.findMany({ take: 2, where: { status: "pago", cobrancaMercadoPago: { is: null }, OR: [{ transportadora: null }, { codigoRastreio: null }] }, include: incluirClientePedido, orderBy: { criadoEm: "asc" } }),
+            prisma.pedido.findMany({ take: 2, where: { status: "pago", cobrancaMercadoPago: { is: null }, transportadora: { not: null }, codigoRastreio: { not: null } }, include: incluirClientePedido, orderBy: { criadoEm: "asc" } }),
+            prisma.pedido.findMany({ take: 2, where: { status: "pendente", criadoEm: { gt: limiteRevisaoPagamento } }, include: incluirClientePedido, orderBy: { criadoEm: "asc" } })
+        ]).then(grupos => [...new Map(grupos.flat().map(pedido => [pedido.id, pedido])).values()]),
         prisma.produto.findMany({
             take: 5,
             where: {
@@ -167,10 +172,11 @@ export async function obterResumoDashboard() {
             pagos: pedidosPagos,
             enviados: pedidosEnviados,
             acoes: {
-                total: pedidosPendentes + pedidosAguardandoRastreio + pedidosProntosParaEnvio,
+                total: pedidosComAcaoTotal,
                 pix: pedidosPendentes,
                 rastreio: pedidosAguardandoRastreio,
-                envio: pedidosProntosParaEnvio
+                envio: pedidosProntosParaEnvio,
+                pos_venda: pedidosPosVenda
             },
             faturamentoConfirmado: Number(faturamentoConfirmado._sum.total ?? 0)
         },
@@ -205,6 +211,9 @@ export async function obterResumoDashboard() {
                 },
                 total: Number(pedido.total),
                 status: pedido.status,
+                pagamentoMercadoPagoIniciado: pedido.cobrancaMercadoPago !== null,
+                pagamentoMercadoPagoEmRevisao: pedido.cobrancaMercadoPago?.revisao ?? false,
+                posVendaPendente: pedido.solicitacoesPosVenda.length > 0,
                 transportadora: pedido.transportadora,
                 codigoRastreio: pedido.codigoRastreio,
                 criadoEm: pedido.criadoEm.toISOString()

@@ -1,4 +1,5 @@
 import { validarCpf } from "./cpf.js";
+import { normalizarTelefoneCliente } from "./telefone-cliente.js";
 
 export function idEhInvalido(id: number) {
     return !Number.isInteger(id) || id <= 0;
@@ -111,8 +112,8 @@ export function validarCriacaoCliente(
         return "Informe o nome completo";
     }
 
-    if (campoTextoObrigatorioEhInvalido(telefone)) {
-        return "Telefone deve ser um texto nao vazio";
+    if (typeof telefone !== "string" || !/^\d{10,11}$/.test(normalizarTelefoneCliente(telefone))) {
+        return "Informe o DDD e o telefone: 10 ou 11 digitos";
     }
 
     if (campoTextoObrigatorioEhInvalido(endereco)) {
@@ -189,8 +190,8 @@ export function validarAtualizacaoCliente(
         return "Informe o nome completo";
     }
 
-    if (campoTextoOpcionalEhInvalido(telefone)) {
-        return "Telefone deve ser um texto nao vazio";
+    if (telefone !== undefined && (typeof telefone !== "string" || !/^\d{10,11}$/.test(normalizarTelefoneCliente(telefone)))) {
+        return "Informe o DDD e o telefone: 10 ou 11 digitos";
     }
 
     if (campoTextoOpcionalEhInvalido(endereco)) {

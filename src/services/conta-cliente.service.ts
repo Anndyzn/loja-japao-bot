@@ -2,24 +2,30 @@ import { normalizarCpf, validarCpf } from "../utils/cpf.js";
 import { createHash, randomBytes } from "node:crypto";
 import { prisma } from "../lib/prisma.js";
 import { gerarHashSenha, senhaConfere } from "../utils/senhas.js";
+import { normalizarTelefoneCliente, telefonePertenceAOutroCliente } from "../utils/telefone-cliente.js";
 
 export class ErroConta extends Error {
     constructor(message: string, public status = 400, public campos: Record<string, string> = {}) { super(message); }
 }
 export const emailNormalizado = (email: string) => email.trim().toLowerCase();
 export function telefoneConta(telefone: string) {
-    const digitos = telefone.replace(/\D/g, "");
-    return /^55\d{10,11}$/.test(digitos) ? digitos.slice(2) : digitos;
+    return normalizarTelefoneCliente(telefone);
 }
 export const hashTokenCliente = (token: string) => createHash("sha256").update(token).digest("hex");
 const hashDummy = gerarHashSenha(randomBytes(32).toString("hex"));
+const mensagemSenha = "Use de 8 a 128 caracteres, com uma letra maiuscula, um numero e um simbolo.";
 const conflitoCpf = () => new ErroConta("Este CPF ja possui cadastro. Entre na sua conta ou use Esqueci minha senha.", 409, { cpf: "Este CPF ja possui cadastro. Entre ou use Esqueci minha senha." });
 const conflitoEmail = () => new ErroConta("Este e-mail ja possui uma conta. Entre com sua senha ou use outro e-mail para uma pessoa diferente.", 409, { email: "Este e-mail ja possui conta. Entre ou informe outro e-mail." });
+const conflitoTelefone = () => new ErroConta("Este telefone ja esta associado a outro cadastro. Confira o numero ou fale com o atendimento.", 409, { telefone: "Telefone ja cadastrado. Confira o numero ou fale com o atendimento." });
 function emailValido(email: unknown): email is string {
     return typeof email === "string" && email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
 }
+function senhaNovaValida(senha: unknown): senha is string {
+    return typeof senha === "string" && Array.from(senha).length >= 8 && Array.from(senha).length <= 128
+        && /\p{Lu}/u.test(senha) && /[0-9]/.test(senha) && /[\p{P}\p{S}]/u.test(senha);
+}
 export function validarSenhaCliente(senha: unknown): asserts senha is string {
-    if (typeof senha !== "string" || senha.length < 10 || senha.length > 128) throw new ErroConta("Confira a senha informada", 400, { senha: "Use entre 10 e 128 caracteres." });
+    if (!senhaNovaValida(senha)) throw new ErroConta("Confira a senha informada", 400, { senha: mensagemSenha });
 }
 function duplicado(erro: unknown) { return typeof erro === "object" && erro !== null && "code" in erro && erro.code === "P2002"; }
 
@@ -31,7 +37,7 @@ export function validarCadastroConta(dados: DadosCadastro): asserts dados is { n
     if (typeof dados.telefone !== "string" || !/^\d{10,11}$/.test(telefoneConta(dados.telefone))) campos.telefone = "Informe o DDD e o telefone: 10 ou 11 digitos.";
     const erroCpf = validarCpf(dados.cpf, true);
     if (erroCpf) campos.cpf = erroCpf;
-    if (typeof dados.senha !== "string" || dados.senha.length < 10 || dados.senha.length > 128) campos.senha = "Use entre 10 e 128 caracteres.";
+    if (!senhaNovaValida(dados.senha)) campos.senha = mensagemSenha;
     if (Object.keys(campos).length) throw new ErroConta("Confira os campos destacados.", 400, campos);
 }
 
@@ -42,7 +48,8 @@ export async function registrarContaCliente(dados: DadosCadastro) {
     const senhaHash = gerarHashSenha(dados.senha);
     try {
         return await prisma.$transaction(async tx => {
-            // Telefone e contato; somente CPF identifica o cadastro.
+            if (await tx.cliente.findUnique({ where: { cpf }, select: { id: true } })) throw conflitoCpf();
+            if (await telefonePertenceAOutroCliente(tx, telefone)) throw conflitoTelefone();
             await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${"cadastro-cpf:" + cpf}))::text`;
             if (await tx.cliente.findUnique({ where: { cpf }, select: { id: true } })) throw conflitoCpf();
             if (await tx.contaCliente.findUnique({ where: { email }, select: { clienteId: true } })) throw conflitoEmail();

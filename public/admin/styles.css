@@ -264,6 +264,9 @@ p {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
     gap: 12px;
 }
+.dashboard-intro { color: var(--muted); line-height: 1.5; }
+.dashboard-grid:has(.dashboard-main-panel) { grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); }
+@media (max-width: 1000px) { .dashboard-grid:has(.dashboard-main-panel) { grid-template-columns: minmax(0, 1fr); } }
 
 .dashboard-panel {
     display: grid;
@@ -301,6 +304,8 @@ p {
 .dashboard-list-item > div {
     min-width: 0;
 }
+.dashboard-list-item[data-prioridade="1"] { border-left: 3px solid #b66f00; padding-left: 10px; background: #fffaf0; }
+.dashboard-priority { display: inline-block; margin: 5px 0; color: var(--accent-dark); font-size: .82rem; font-weight: 800; }
 
 .dashboard-summary-line {
     color: var(--muted);
@@ -596,9 +601,6 @@ td {
     width: 160px;
 }
 
-.col-observacao {
-    width: 220px;
-}
 
 .col-solicitacao-cliente {
     width: 170px;
@@ -657,6 +659,16 @@ tr:last-child td {
 .pedido-linha-envio td:first-child {
     border-left-color: #9fbfdf;
 }
+
+.pedido-pos-venda-item {
+    display: grid;
+    gap: 8px;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+}
+
+.pedido-pos-venda-item textarea { width: 100%; min-height: 80px; }
 
 .actions {
     display: flex;
@@ -1360,6 +1372,10 @@ tr:last-child td {
     white-space: pre-wrap;
     line-height: 1.5;
 }
+.pedido-mais { border-top: 1px solid var(--line); padding: 16px 0; }
+.pedido-mais > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; gap: 8px; color: var(--accent-dark); font-weight: 800; }
+.pedido-mais[open] > summary { margin-bottom: 8px; }
+.pedido-mais > .pedido-secao { padding-left: 12px; }
 
 .timeline-line {
     border-left: 3px solid var(--accent);
@@ -1533,12 +1549,11 @@ th { white-space: nowrap; }
 .clientes-table .actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .clientes-table .actions :is(button, a) { min-width: 0; width: 100%; min-height: 36px; padding: 8px; font-size: .85rem; line-height: 1.3; justify-content: center; overflow-wrap: normal; }
 .cliente-endereco { line-height: 1.5; }
-.pedidos-table { min-width: 1180px; }
+.pedidos-table { min-width: 980px; }
 .pedidos-table .col-cliente { width: 160px; }
 .pedidos-table .col-total { width: 110px; }
 .pedidos-table .col-status { width: 110px; }
 .pedidos-table .col-proxima-acao { width: 190px; }
-.pedidos-table .col-observacao { width: auto; }
 .pedidos-table .col-data { width: 140px; }
 .pedidos-table .col-acoes { width: 220px; }
 .pedidos-table td:last-child .actions :is(button, a) { white-space: normal; overflow-wrap: normal; line-height: 1.3; font-size: .85rem; }
@@ -1550,3 +1565,46 @@ th { white-space: nowrap; }
 .small-button.danger-button { color: #fff; }
 .pedidos-table .col-id { width: 60px; }
 .clientes-table td:first-child, .pedidos-table td:first-child { white-space: nowrap; }
+
+.admin-disclosure { min-width: 0; }
+#produtos-view > .admin-disclosure { padding: 12px 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.admin-disclosure > summary {
+    cursor: pointer;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 48px;
+    font-size: 1.05rem;
+    font-weight: 800;
+}
+.admin-disclosure > summary::-webkit-details-marker { display: none; }
+.admin-disclosure > summary::after { content: "+"; font-size: 1.3rem; color: var(--accent); }
+.admin-disclosure[open] > summary::after { content: "−"; }
+.admin-disclosure > summary span { margin-left: auto; color: var(--muted); font-size: .85rem; font-weight: 400; }
+.admin-disclosure[open] > summary { margin-bottom: 14px; }
+.admin-disclosure .product-form { margin: 0; }
+.admin-disclosure:focus-visible, .admin-disclosure > summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+@media (max-width: 700px) { .admin-disclosure > summary span { display: none; } }
+
+/* Leitura mais clara no painel usado em desktop */
+.app-view { grid-template-columns: 228px minmax(0, 1fr); }
+.sidebar { position: sticky; top: 0; height: 100vh; min-height: 0; overflow-y: auto; background: #fff; border-right-color: #e7e2db; }
+.sidebar h1 { font-size: 1.4rem; line-height: 1.15; letter-spacing: -.02em; }
+.nav { background: #f7f7f5; border: 0; border-radius: 14px; padding: 8px; }
+.nav-button { border-radius: 9px; font-weight: 700; }
+.content { gap: 24px; padding: clamp(20px, 2.5vw, 40px); }
+.topbar { padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.topbar h2 { font-size: clamp(1.5rem, 2vw, 2rem); letter-spacing: -.025em; }
+.stat-card, .dashboard-panel, .table-card, #produtos-view > .admin-disclosure { border-radius: 14px; }
+.stat-card { box-shadow: 0 4px 18px #24242408; }
+.modal-panel { border-radius: 16px; }
+.product-form textarea, #produto-edit-form textarea { min-height: 96px; line-height: 1.5; }
+table tbody tr:hover { background: #faf8f5; }
+button:focus-visible, a:focus-visible, summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 860px) {
+    .app-view { grid-template-columns: minmax(0, 1fr); }
+    .sidebar { position: static; height: auto; overflow: visible; }
+    .content { padding: 16px; }
+}

@@ -23,6 +23,7 @@ enum MetodoPagamento {
 enum StatusPagamento {
   aprovado
   em_revisao
+  reembolsado
 }
 
 enum StatusSolicitacao {
@@ -41,6 +42,7 @@ enum TipoEnvioPedido {
 
 model Produto {
   categoria String? @db.VarChar(40)
+  descricao String? @db.VarChar(2000)
   id        Int          @id @default(autoincrement())
   nome      String
   preco     Decimal      @db.Decimal(10, 2)
@@ -81,6 +83,8 @@ model Cliente {
 
 model Pedido {
   cobrancaMercadoPago CobrancaMercadoPago?
+  reembolsoMercadoPago ReembolsoMercadoPago?
+  cobrancasMercadoPagoEncerradas CobrancaMercadoPagoEncerrada[]
   checkoutChave String? @db.VarChar(36)
   checkoutHash String? @db.VarChar(64)
   @@unique([clienteId, checkoutChave])
@@ -91,6 +95,7 @@ model Pedido {
   pagamentos   Pagamento[]
   solicitacoes SolicitacaoProduto[]
   historico    HistoricoPedido[]
+  solicitacoesPosVenda SolicitacaoPosVenda[]
   total        Decimal      @db.Decimal(10, 2)
   subtotalProdutos Decimal @default(0) @db.Decimal(10, 2)
   freteValor Decimal @default(0) @db.Decimal(10, 2)
@@ -130,6 +135,20 @@ model HistoricoPedido {
   criadoEm  DateTime     @default(now())
 
   @@index([pedidoId])
+}
+
+model SolicitacaoPosVenda {
+  id Int @id @default(autoincrement())
+  pedidoId Int
+  pedido Pedido @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+  tipo String @db.VarChar(30)
+  descricao String? @db.VarChar(500)
+  status String @default("aberta") @db.VarChar(20)
+  resolucao String? @db.VarChar(500)
+  criadoEm DateTime @default(now())
+  atualizadoEm DateTime @updatedAt
+
+  @@index([pedidoId, status])
 }
 
 model ItemPedido {
@@ -218,4 +237,34 @@ model CobrancaMercadoPago {
   revisao Boolean @default(false)
   atualizadaRemotoEm DateTime?
   criadoEm DateTime @default(now())
+}
+
+model CobrancaMercadoPagoEncerrada {
+  id Int @id @default(autoincrement())
+  pedidoId Int
+  pedido Pedido @relation(fields: [pedidoId], references: [id], onDelete: Restrict)
+  chave String @unique
+  orderId String @unique
+  vendedorId String?
+  checkoutUrl String?
+  total Decimal @db.Decimal(10,2)
+  requisicao Json
+  status String
+  revisao Boolean @default(false)
+  atualizadaRemotoEm DateTime?
+  criadoEm DateTime
+  encerradaEm DateTime @default(now())
+
+  @@index([pedidoId])
+}
+
+model ReembolsoMercadoPago {
+  pedidoId Int @id
+  pedido Pedido @relation(fields: [pedidoId], references: [id], onDelete: Restrict)
+  solicitacaoId Int
+  chave String @unique
+  orderId String @unique
+  status String @default("solicitado")
+  criadoEm DateTime @default(now())
+  confirmadoEm DateTime?
 }
