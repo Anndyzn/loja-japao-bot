@@ -5,6 +5,7 @@ import { prisma } from "../lib/prisma.js";
 import { validarCotacaoFrete, ErroFrete } from "./fretes.service.js";
 import { bloquearPedido, bloquearProduto } from "../utils/bloqueios.js";
 import { normalizarTelefoneCliente, telefonePertenceAOutroCliente } from "../utils/telefone-cliente.js";
+import { obterPrazoPixManual } from "./pix.service.js";
 
 export type { StatusPedido } from "../../generated/prisma/client.js";
 
@@ -75,6 +76,7 @@ export type PedidoResposta = {
     status: StatusPedido;
     pagamentoMercadoPagoIniciado?: boolean;
     pagamentoMercadoPagoEmRevisao?: boolean;
+    pixManualReembolsado?: boolean;
     posVendaPendente?: boolean;
     observacao?: string;
     enderecoEntrega?: EnderecoEntregaResposta;
@@ -99,6 +101,7 @@ type PedidoComItens = {
     total: unknown;
     status: StatusPedido;
     cobrancaMercadoPago?: { revisao: boolean } | null;
+    _count?: { pagamentos: number };
     solicitacoesPosVenda?: Array<{ id: number }>;
     observacao: string | null;
     entregaCpf: string | null;
@@ -262,6 +265,7 @@ function formatarPedido(pedido: PedidoComItens): PedidoResposta {
             pagamentoMercadoPagoIniciado: pedido.cobrancaMercadoPago !== null,
             pagamentoMercadoPagoEmRevisao: pedido.cobrancaMercadoPago?.revisao ?? false
         } : {}),
+        ...(pedido._count !== undefined ? { pixManualReembolsado: pedido._count.pagamentos > 0 } : {}),
         ...(pedido.solicitacoesPosVenda !== undefined ? {
             posVendaPendente: pedido.solicitacoesPosVenda.length > 0
         } : {}),
@@ -453,7 +457,12 @@ export async function obterTodosPedidos() {
 
 export async function obterPedidosFiltrados(filtros: FiltrosPedidos) {
     const opcoesConsulta = {
-        include: includeItensPedido,
+        include: {
+            ...includeItensPedido,
+            _count: {
+                select: { pagamentos: { where: { status: "reembolsado", pixDevolucaoId: { not: null } } } }
+            }
+        },
         orderBy: {
             id: "asc"
         }
@@ -468,6 +477,7 @@ export async function obterPedidosFiltrados(filtros: FiltrosPedidos) {
     });
 
     return pedidos.map(formatarPedido)
+        .map(pedido => ({ ...pedido, pixPrazo: obterPrazoPixManual(pedido) }))
         .filter((pedido) => pedidoConfereBusca(pedido, filtros.busca));
 }
 

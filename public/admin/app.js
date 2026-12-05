@@ -1,4 +1,5 @@
 import { criarNovidadesAdmin } from "./novidades.js";
+import { criarAbasPedido } from "./pedido-abas.js";
 const loginView = document.querySelector("#login-view");
 const appView = document.querySelector("#app-view");
 let appNome = "HK Nippon store";
@@ -144,10 +145,12 @@ const pedidoFeedback = document.querySelector('#pedido-feedback');
 const pedidoConteudo = document.querySelector('#pedido-conteudo');
 const pedidoFechar = document.querySelector('#pedido-fechar');
 let consultaPedidoAtual = 0;
+let abaPedidoAtual = "visao-geral";
 
 const pixModal = document.querySelector("#pix-modal");
 const pixConfirmacaoForm = document.querySelector("#pix-confirmacao-form");
 const pixConfirmacaoDados = document.querySelector("#pix-confirmacao-dados");
+const pixConfirmacaoTransacao = document.querySelector("#pix-confirmacao-transacao");
 const pixConfirmacaoFeedback = document.querySelector("#pix-confirmacao-feedback");
 const pixConfirmacaoCancelar = document.querySelector("#pix-confirmacao-cancelar");
 const pixConfirmacaoConfirmar = document.querySelector("#pix-confirmacao-confirmar");
@@ -236,13 +239,14 @@ function formatarData(valor) {
     return new Date(valor).toLocaleString("pt-BR");
 }
 
-function formatarDataCurta(valor) {
+function formatarDataCurta(valor, timeZone) {
     return new Date(valor).toLocaleString("pt-BR", {
         day: "2-digit",
         month: "2-digit",
         year: "2-digit",
         hour: "2-digit",
-        minute: "2-digit"
+        minute: "2-digit",
+        timeZone
     });
 }
 
@@ -369,10 +373,10 @@ function obterNomeContatoPedido(pedido) {
 
 function obterDescricaoStatusPedido(status) {
     const descricoes = {
-        pendente: "recebido e aguardando pagamento",
-        pago: "com pagamento aprovado e em preparacao",
-        enviado: "enviado",
-        cancelado: "cancelado"
+        pendente: "foi recebido e aguarda pagamento",
+        pago: "teve o pagamento confirmado e está em preparação",
+        enviado: "foi enviado",
+        cancelado: "foi cancelado"
     };
 
     return descricoes[status] ?? status;
@@ -401,11 +405,11 @@ async function copiarTexto(texto) {
 
 function montarMensagemWhatsAppPedido(pedido) {
     const nome = obterNomeContatoPedido(pedido);
-    const saudacao = nome ? "Ola, " + nome + "." : "Ola.";
+    const saudacao = nome ? "Olá, " + nome + "!" : "Olá!";
     const linkAcompanhamento = montarLinkAcompanhamentoPedido(pedido.id);
     const partes = [
-        saudacao + " Seu pedido #" + pedido.id + " na " + appNome + " esta " +
-            obterDescricaoStatusPedido(pedido.status) + ".",
+        saudacao,
+        "Seu pedido #" + pedido.id + " na " + appNome + " " + obterDescricaoStatusPedido(pedido.status) + ".",
         "Acompanhe por aqui: " + linkAcompanhamento,
         "Entre na sua conta da loja para consultar este pedido."
     ];
@@ -418,41 +422,43 @@ function montarMensagemWhatsAppPedido(pedido) {
         partes.push("Este e um envio internacional direto. Taxas de importacao, se cobradas, sao responsabilidade do cliente.");
     }
 
-    return partes.join(" ");
+    return partes.join("\n\n");
 }
 
 function montarMensagemWhatsAppPedidoEtapa(pedido, etapa) {
     const nome = obterNomeContatoPedido(pedido);
-    const saudacao = nome ? "Ola, " + nome + "." : "Ola.";
-    const linkAcompanhamento = montarLinkAcompanhamentoPedido(pedido.id);
+    const saudacao = nome ? "Olá, " + nome + "!" : "Olá!";
+    const acompanhamento = "Acompanhe seu pedido: " + montarLinkAcompanhamentoPedido(pedido.id);
+    let texto;
 
     if (etapa === "pix") {
-        const avisoImportacao = pedido.tipoEnvio === "internacional_direto"
-            ? " Este e um envio internacional direto; taxas de importacao, se cobradas, sao responsabilidade do cliente."
-            : "";
-
-        return saudacao + " Seguem os dados para pagamento do pedido #" + pedido.id +
-            " na " + appNome + ". Valor: " + formatarMoeda(pedido.total) +
-            ". Recebedor: " + pedido.pix.recebedor +
-            ". Chave Pix: " + pedido.pix.chave +
-            "." + avisoImportacao +
-            ". Depois de pagar, envie o comprovante por aqui. Acompanhe seu pedido: " +
-            linkAcompanhamento;
+        const dadosPix = [
+            "Valor: " + formatarMoeda(pedido.total),
+            "Recebedor: " + pedido.pix.recebedor,
+            "Chave Pix: " + pedido.pix.chave
+        ];
+        if (pedido.pixPrazo?.pagarAte) {
+            dadosPix.push("Pague até " + formatarDataCurta(pedido.pixPrazo.pagarAte, "America/Sao_Paulo") + " (horário de Brasília).");
+        }
+        texto = "Dados para pagamento do pedido #" + pedido.id + " na " + appNome + ".\n\n" + dadosPix.join("\n");
+        if (pedido.tipoEnvio === "internacional_direto") {
+            texto += "\n\nTaxas de importação, se cobradas, ficam por conta do cliente.";
+        }
+        texto += "\n\nDepois de pagar, aguarde a confirmação da loja.";
+    } else if (etapa === "pagamento") {
+        texto = "O pagamento do pedido #" + pedido.id + " foi confirmado. Agora vamos preparar o envio.";
+    } else if (etapa === "rastreio") {
+        texto = "Seu pedido #" + pedido.id + " foi enviado.\n\nTransportadora: " +
+            pedido.transportadora + "\nCódigo de rastreio: " + pedido.codigoRastreio;
+    } else if (etapa === "reembolso") {
+        texto = "Registramos a devolução do Pix de " + formatarMoeda(pedido.valorPixReembolsado) +
+            " referente ao pedido #" + pedido.id + ".";
+    } else if (pedido.status === "pago" && pedido.pagamentoMercadoPagoIniciado) {
+        texto = "O pagamento de teste do pedido #" + pedido.id + " foi confirmado. Esta compra é uma simulação e não será enviada.";
+    } else {
+        return montarMensagemWhatsAppPedido(pedido);
     }
-
-    if (etapa === "pagamento") {
-        return saudacao + " O pagamento do pedido #" + pedido.id +
-            " foi confirmado. Agora vamos preparar o envio. Acompanhe por aqui: " +
-            linkAcompanhamento;
-    }
-
-    if (etapa === "rastreio") {
-        return saudacao + " Seu pedido #" + pedido.id + " foi enviado. Transportadora: " +
-            pedido.transportadora + ". Codigo de rastreio: " + pedido.codigoRastreio +
-            ". Acompanhe por aqui: " + linkAcompanhamento;
-    }
-
-    return montarMensagemWhatsAppPedido(pedido);
+    return [saudacao, texto, acompanhamento].join("\n\n");
 }
 
 function formatarErroLogin(erro) {
@@ -2639,88 +2645,95 @@ function criarResumoValoresPedido(pedido) {
     return secao;
 }
 
-function criarWhatsAppPedido(pedido, cliente) {
+function criarWhatsAppPedido(pedido, cliente, pixReembolsado) {
     const secao = criarSecaoPedido("WhatsApp");
-    const pedidoComCliente = {
-        ...pedido,
-        cliente
-    };
+    const pedidoComCliente = { ...pedido, cliente, valorPixReembolsado: pixReembolsado?.valor };
     const telefone = obterTelefoneContatoPedido(pedidoComCliente);
-
-    if (!telefone) {
-        const aviso = document.createElement("p");
-        aviso.textContent = "Telefone do pedido nao disponivel.";
-        secao.append(aviso);
-        return secao;
-    }
-
-    const actions = document.createElement("div");
-    actions.className = "pedido-whatsapp-actions";
-
-    function adicionarMensagem(texto, etapa) {
-        const mensagem = montarMensagemWhatsAppPedidoEtapa(pedidoComCliente, etapa);
-        const grupo = document.createElement("div");
-        grupo.className = "message-action";
-        const link = criarLinkWhatsApp(
-            telefone,
-            mensagem
-        );
-
-        if (link) {
-            link.textContent = texto;
-            grupo.append(link);
-        }
-
-        const copiar = criarBotao("Copiar");
-        copiar.addEventListener("click", async () => {
-            try {
-                await copiarTexto(mensagem);
-                setFeedback(pedidoFeedback, "Mensagem copiada.", "success");
-            } catch {
-                setFeedback(pedidoFeedback, "Nao foi possivel copiar a mensagem.", "error");
-            }
-        });
-        grupo.append(copiar);
-
-        if (grupo.children.length > 0) {
-            actions.append(grupo);
-        }
-    }
+    const modelos = [];
 
     if (pedido.status === "pendente" && !pedido.pagamentoMercadoPagoIniciado && pedido.pix?.chave && pedido.pix?.recebedor) {
-        adicionarMensagem("Enviar dados Pix", "pix");
+        modelos.push(["pix", "Instruções de Pix"]);
     }
-
-    if (pedido.status === "pago" || pedido.status === "enviado") {
-        adicionarMensagem("Enviar pagamento aprovado", "pagamento");
+    if (pedido.status === "enviado" && pedido.transportadora && pedido.codigoRastreio) {
+        modelos.push(["rastreio", "Envio e rastreio"]);
     }
-
-    if (pedido.transportadora && pedido.codigoRastreio) {
-        adicionarMensagem("Enviar rastreio", "rastreio");
+    if (pixReembolsado) {
+        modelos.push(["reembolso", "Pix devolvido"]);
     }
-
-    adicionarMensagem("Enviar status atual", "status");
-
-    if (actions.children.length === 0) {
-        const aviso = document.createElement("p");
-        aviso.textContent = "Telefone invalido para WhatsApp.";
-        secao.append(aviso);
-        return secao;
+    if ((pedido.status === "pago" || pedido.status === "enviado") && !pedido.pagamentoMercadoPagoIniciado) {
+        modelos.push(["pagamento", "Pagamento confirmado"]);
     }
+    modelos.push(["status", "Situação do pedido"]);
 
-    secao.append(actions);
+    const destino = document.createElement("p");
+    destino.className = "pedido-mensagem-destino";
+    const nomeContato = obterNomeContatoPedido(pedidoComCliente) || "cliente";
+    destino.textContent = criarLinkWhatsApp(telefone)
+        ? "Para " + nomeContato + " · " + telefone
+        : "O pedido não tem telefone válido para WhatsApp. Você pode copiar a mensagem.";
+
+    const rotuloModelo = document.createElement("label");
+    rotuloModelo.textContent = "Modelo de mensagem";
+    const selecionarModelo = document.createElement("select");
+    for (const [etapa, texto] of modelos) {
+        const opcao = document.createElement("option");
+        opcao.value = etapa;
+        opcao.textContent = texto;
+        selecionarModelo.append(opcao);
+    }
+    selecionarModelo.value = modelos[0][0];
+    rotuloModelo.append(selecionarModelo);
+
+    const previa = document.createElement("blockquote");
+    previa.className = "pedido-mensagem-previa";
+    previa.setAttribute("aria-label", "Prévia da mensagem");
+    previa.setAttribute("aria-live", "polite");
+    const acoes = document.createElement("div");
+    acoes.className = "actions pedido-mensagem-acoes";
+    const copiar = criarBotao("Copiar mensagem");
+    const feedback = document.createElement("p");
+    feedback.className = "feedback";
+    feedback.setAttribute("role", "status");
+
+    function atualizarPrevia() {
+        const mensagem = montarMensagemWhatsAppPedidoEtapa(pedidoComCliente, selecionarModelo.value);
+        previa.textContent = mensagem;
+        const link = criarLinkWhatsApp(telefone, mensagem);
+        if (link) {
+            link.textContent = "Abrir WhatsApp";
+            link.classList.add("pedido-mensagem-whatsapp");
+        }
+        acoes.replaceChildren(...(link ? [link, copiar] : [copiar]));
+        setFeedback(feedback, "");
+    }
+    selecionarModelo.addEventListener("change", atualizarPrevia);
+    copiar.addEventListener("click", async () => {
+        try {
+            await copiarTexto(previa.textContent);
+            setFeedback(feedback, "Mensagem copiada.", "success");
+        } catch {
+            setFeedback(feedback, "Não foi possível copiar a mensagem.", "error");
+        }
+    });
+
+    atualizarPrevia();
+    secao.append(destino, rotuloModelo, previa, acoes, feedback);
     return secao;
 }
 
 function criarRastreioPedido(pedido) {
-    const secao = criarSecaoPedido("Rastreio do envio");
+    const secao = criarSecaoPedido("Entrega e rastreio");
     secao.dataset.secaoPedido = "rastreio";
+    secao.append(criarDetalhePedido("Tipo de envio", pedido.tipoEnvio === "internacional_direto" ? "Envio internacional direto" : "Pronta entrega Brasil"));
     if (pedido.freteTransportadora && pedido.freteServico) {
         secao.append(criarDetalhePedido(
             "Entrega escolhida pelo cliente",
             pedido.freteTransportadora + " / " + pedido.freteServico + " - " + formatarMoeda(pedido.freteValor) +
                 (pedido.freteAmbiente === "sandbox" ? " (SIMULAÇÃO)" : "")
         ));
+    }
+    if (pedido.fretePrazoDias != null) {
+        secao.append(criarDetalhePedido("Prazo de transporte", pedido.fretePrazoDias + " dias úteis após a postagem"));
     }
     if (pedido.status === "pago" && pedido.pagamentoMercadoPagoIniciado) {
         const aviso = document.createElement("p");
@@ -2924,22 +2937,34 @@ function descreverEstadoMercadoPago(status, detalhe) {
 }
 
 function criarHistoricoPedido(pedido) {
-    const secao = criarSecaoPedido("Historico");
+    const secao = criarSecaoPedido("Histórico");
     const historico = Array.isArray(pedido.historico) ? pedido.historico : [];
 
     if (historico.length === 0) {
         const vazio = document.createElement("p");
-        vazio.textContent = "Nenhum historico registrado.";
+        vazio.textContent = "Nenhum evento registrado.";
         secao.append(vazio);
         return secao;
     }
 
-    for (const item of historico) {
-        const linha = document.createElement("p");
+    const eventos = document.createElement("ol");
+    eventos.className = "pedido-historico";
+    for (const item of [...historico].reverse()) {
+        const linha = document.createElement("li");
         linha.className = "timeline-line";
-        linha.textContent = formatarData(item.criadoEm) + " - " + descreverStatusPedido(item.status) + " - " + item.descricao;
-        secao.append(linha);
+        const cabecalho = document.createElement("div");
+        const estado = document.createElement("strong");
+        estado.textContent = descreverStatusPedido(item.status);
+        const data = document.createElement("time");
+        data.dateTime = item.criadoEm;
+        data.textContent = formatarData(item.criadoEm);
+        const descricao = document.createElement("p");
+        descricao.textContent = item.descricao;
+        cabecalho.append(estado, data);
+        linha.append(cabecalho, descricao);
+        eventos.append(linha);
     }
+    secao.append(eventos);
 
     return secao;
 }
@@ -3036,28 +3061,107 @@ function criarSecaoPosVendaPedido(pedido, solicitacoes) {
     return secao;
 }
 
-function renderizarDetalhesPedido(pedido, cliente, pagamentos, solicitacoesPosVenda) {
-    const resumo = criarSecaoPedido('Resumo');
-    resumo.append(
-        criarDetalhePedido('Status', pedido.status),
-        criarDetalhePedido('Tipo de envio', pedido.tipoEnvio === 'internacional_direto' ? 'Envio internacional direto' : 'Pronta entrega Brasil'),
-        criarDetalhePedido('Taxas de importacao', pedido.tipoEnvio === 'internacional_direto' ? 'Responsabilidade do cliente' : '-'),
-        criarDetalhePedido('Criado em', formatarData(pedido.criadoEm)),
-        criarDetalhePedido('Entrega', pedido.tipoEnvio === 'internacional_direto' ? 'Frete internacional combinado' : (pedido.freteServico ? pedido.freteTransportadora + ' / ' + pedido.freteServico : 'Nao registrado (pedido anterior ao frete automatico)')),
-        criarDetalhePedido('Prazo de transporte', pedido.fretePrazoDias == null ? '-' : pedido.fretePrazoDias + ' dias uteis apos postagem'),
-        criarDetalhePedido('Cotacao', pedido.freteAmbiente === 'sandbox' ? 'Simulacao de frete' : 'Real / anterior')
-    );
-    if (pedido.pagamentoMercadoPagoIniciado) {
-        const avisoPagamento = document.createElement("p");
-        avisoPagamento.textContent = pedido.status === "pago"
-            ? "Mercado Pago de teste confirmado. Nao enviar mercadoria real."
-            : pedido.pagamentoMercadoPagoEmRevisao
-                ? "Mercado Pago em revisao. Confira a cobranca antes de tomar outra acao."
-                : "Mercado Pago iniciado. Confira o status da cobranca antes de tomar outra acao.";
-        resumo.append(avisoPagamento);
+function criarFormularioDevolucaoPix(pedido, pagamento) {
+    const detalhes = document.createElement("details");
+    detalhes.className = "pedido-devolucao-pix";
+    const titulo = document.createElement("summary");
+    titulo.textContent = pagamento ? "Registrar devolução do Pix" : "Registrar devolução de Pix recebido no pedido cancelado";
+    const form = document.createElement("form");
+    const orientacao = document.createElement("p");
+    orientacao.textContent = "No seu banco, confirme que a devolução integral foi concluída na transação original. Informe os dados abaixo para registrar o que já aconteceu.";
+
+    function campo(texto, valor = "") {
+        const label = document.createElement("label");
+        label.textContent = texto;
+        const input = document.createElement("input");
+        input.type = "text";
+        input.required = true;
+        input.autocomplete = "off";
+        input.spellcheck = false;
+        input.value = valor;
+        label.append(input);
+        form.append(label);
+        return input;
     }
+
+    form.append(orientacao);
+    const original = campo("ID do Pix original (EndToEndId)", pagamento?.pixEndToEndId ?? "");
+    original.readOnly = Boolean(pagamento?.pixEndToEndId);
+    const devolucao = campo("ID da devolução (RtrId)");
+    const valor = campo("Valor total devolvido (R$)", pagamento ? Number(pagamento.valor).toFixed(2).replace(".", ",") : "");
+    valor.inputMode = "decimal";
+    const feedback = document.createElement("p");
+    feedback.setAttribute("role", "status");
+    const salvar = criarBotao("Registrar devolução concluída");
+    salvar.type = "submit";
+    form.append(salvar, feedback);
+    detalhes.append(titulo, form);
+
+    form.addEventListener("submit", async evento => {
+        evento.preventDefault();
+        if (salvar.disabled) return;
+        const consulta = consultaPedidoAtual;
+        salvar.disabled = true;
+        setFeedback(feedback, "Registrando devolução...");
+        try {
+            const resposta = await apiFetch("/pagamentos/pedido/" + pedido.id + "/devolucao-pix", {
+                method: "POST",
+                body: JSON.stringify({
+                    pixEndToEndId: original.value.trim(),
+                    pixDevolucaoId: devolucao.value.trim(),
+                    valor: valor.value.trim()
+                })
+            });
+            setFeedback(feedback, resposta.mensagem, "success");
+            setFeedback(appFeedback, resposta.mensagem, "success");
+            if (pedidoModal.open && consulta === consultaPedidoAtual) {
+                await carregarDetalhesPedidoNoModal(pedido.id, consulta);
+                if (pedidoModal.open && consulta === consultaPedidoAtual) {
+                    setFeedback(pedidoFeedback, resposta.mensagem, "success");
+                }
+            }
+            if (activeView === "pedidos") await carregarPedidos();
+        } catch (erro) {
+            setFeedback(feedback, erro.message, "error");
+            salvar.disabled = false;
+        }
+    });
+    return detalhes;
+}
+
+function renderizarDetalhesPedido(pedido, cliente, pagamentos, solicitacoesPosVenda) {
+    const resumo = document.createElement("section");
+    resumo.className = "pedido-resumo";
+    resumo.setAttribute("aria-label", "Resumo do pedido");
+    const identificacao = document.createElement("div");
+    identificacao.className = "pedido-resumo-identificacao";
+    const nome = document.createElement("strong");
+    nome.textContent = pedido.enderecoEntrega?.nome || cliente.nome;
+    const data = document.createElement("p");
+    data.className = "pedido-resumo-legenda";
+    data.textContent = "Criado em " + formatarData(pedido.criadoEm);
+    const estados = document.createElement("div");
+    estados.className = "pedido-resumo-estados";
+    estados.append(criarStatusBadge(pedido.status, descreverStatusPedido(pedido.status)));
+    const pixReembolsado = pagamentos.find(item => item.pixDevolucaoId);
+    if (pixReembolsado) estados.append(criarStatusBadge("reembolsado", "Pix reembolsado"));
+    if (pedido.pagamentoMercadoPagoIniciado) {
+        estados.append(criarStatusBadge("incompleto", pedido.pagamentoMercadoPagoEmRevisao ? "Mercado Pago em revisão" : "Mercado Pago de teste"));
+    }
+    identificacao.append(nome, data, estados);
+    const total = document.createElement("div");
+    total.className = "pedido-resumo-total";
+    const legendaTotal = document.createElement("span");
+    legendaTotal.textContent = "Total do pedido";
+    const valorTotal = document.createElement("strong");
+    valorTotal.textContent = formatarMoeda(pedido.total);
+    total.append(legendaTotal, valorTotal);
+    resumo.append(identificacao, total);
+
     const entrega = criarSecaoPedido('Cliente e entrega');
     const entregaPedido = pedido.enderecoEntrega;
+    const enderecoAtual = formatarEnderecoCliente(cliente);
+    const enderecoSalvo = entregaPedido ? formatarEnderecoEntrega(entregaPedido) : enderecoAtual;
 
     entrega.append(
         criarDetalhePedido('Cliente cadastrado', '#' + cliente.id + ' - ' + cliente.nome),
@@ -3067,13 +3171,13 @@ function renderizarDetalhesPedido(pedido, cliente, pagamentos, solicitacoesPosVe
         criarDetalhePedido('Email no pedido', entregaPedido?.email ?? cliente.email),
         criarDetalhePedido(
             entregaPedido ? 'Endereco salvo no pedido' : 'Endereco atual do cliente',
-            entregaPedido ? formatarEnderecoEntrega(entregaPedido) : formatarEnderecoCliente(cliente)
+            enderecoSalvo
         ),
         criarDetalhePedido('Referencia no pedido', entregaPedido?.referencia ?? cliente.referencia)
     );
 
-    if (entregaPedido) {
-        entrega.append(criarDetalhePedido('Endereco atual do cliente', formatarEnderecoCliente(cliente)));
+    if (entregaPedido && enderecoAtual && enderecoAtual !== enderecoSalvo) {
+        entrega.append(criarDetalhePedido('Endereço atual do cliente', enderecoAtual));
     }
 
     const acompanhamentoActions = document.createElement("div");
@@ -3099,13 +3203,23 @@ function renderizarDetalhesPedido(pedido, cliente, pagamentos, solicitacoesPosVe
     acompanhamentoActions.append(linkAcompanhamento, copiarLink);
     entrega.append(acompanhamentoActions);
 
-    const itens = criarSecaoPedido('Itens');
+    const itens = criarSecaoPedido('Itens do pedido');
+    const listaItens = document.createElement("ul");
+    listaItens.className = "pedido-itens-resumo";
     for (const item of pedido.itens) {
-        const linha = document.createElement('p');
-        linha.textContent = item.nomeProduto + ' — ' + item.quantidade + ' × ' +
-            formatarMoeda(item.precoUnitario) + ' = ' + formatarMoeda(item.subtotal);
-        itens.append(linha);
+        const linha = document.createElement("li");
+        const info = document.createElement("div");
+        const produto = document.createElement("strong");
+        produto.textContent = item.nomeProduto;
+        const quantidade = document.createElement("small");
+        quantidade.textContent = item.quantidade + " × " + formatarMoeda(item.precoUnitario);
+        const subtotal = document.createElement("strong");
+        subtotal.textContent = formatarMoeda(item.subtotal);
+        info.append(produto, quantidade);
+        linha.append(info, subtotal);
+        listaItens.append(linha);
     }
+    itens.append(listaItens);
     const financeiro = criarSecaoPedido('Pagamentos');
     if (pagamentos.length === 0) {
         const aviso = document.createElement('p');
@@ -3113,12 +3227,29 @@ function renderizarDetalhesPedido(pedido, cliente, pagamentos, solicitacoesPosVe
         financeiro.append(aviso);
     }
     for (const pagamento of pagamentos) {
-        const linha = document.createElement('p');
-        linha.textContent = '#' + pagamento.id + ' — ' + (pagamento.metodo === 'cartao' ? 'Cartão de crédito' : pagamento.metodo) + ' — ' +
-            formatarMoeda(pagamento.valor) + ' — ' + (pagamento.status === 'aprovado' ? 'Aprovado' : pagamento.status === 'reembolsado' ? 'Reembolsado' : 'Em revisão') + ' — ' +
-            formatarData(pagamento.criadoEm);
-        financeiro.append(linha);
+        const registro = document.createElement("article");
+        registro.className = "pedido-pagamento-registro";
+        const cabecalho = document.createElement("div");
+        const valor = document.createElement("strong");
+        const metodo = { cartao: "Cartão de crédito", pix: "Pix", boleto: "Boleto" }[pagamento.metodo] || pagamento.metodo;
+        const estado = { aprovado: "Aprovado", reembolsado: "Reembolsado", em_revisao: "Em revisão" }[pagamento.status] || pagamento.status;
+        valor.textContent = metodo + " · " + formatarMoeda(pagamento.valor);
+        cabecalho.append(valor, criarStatusBadge(pagamento.status, estado));
+        registro.append(cabecalho, criarDetalhePedido("Registro #" + pagamento.id, formatarData(pagamento.criadoEm)));
+        if (pagamento.pixEndToEndId) registro.append(criarDetalhePedido("ID do Pix", pagamento.pixEndToEndId));
+        if (pagamento.pixDevolucaoId) {
+            registro.append(
+                criarDetalhePedido("Devolução registrada em", formatarData(pagamento.pixDevolucaoRegistradaEm)),
+                criarDetalhePedido("ID da devolução", pagamento.pixDevolucaoId)
+            );
+        }
+        financeiro.append(registro);
     }
+    const [pagamento] = pagamentos;
+    const podeRegistrarDevolucaoPix = pedido.status === "cancelado" && !pedido.pagamentoMercadoPagoIniciado &&
+        (!pagamento || (pagamentos.length === 1 && pagamento.metodo === "pix" && pagamento.status === "aprovado"));
+    const formularioDevolucao = podeRegistrarDevolucaoPix ? criarFormularioDevolucaoPix(pedido, pagamento) : null;
+    if (formularioDevolucao) financeiro.append(formularioDevolucao);
     if (pedido.status === "pendente" && pedido.pagamentoMercadoPagoIniciado) {
         const aviso = document.createElement("p");
         aviso.textContent = pedido.pagamentoMercadoPagoEmRevisao
@@ -3170,29 +3301,49 @@ function renderizarDetalhesPedido(pedido, cliente, pagamentos, solicitacoesPosVe
         });
         financeiro.append(verTentativas, resultadoTentativas);
     }
-    const observacao = criarSecaoPedido('Observação');
-    const texto = document.createElement('p');
-    texto.textContent = pedido.observacao || 'Nenhuma observação.';
-    observacao.append(texto);
-    const rastreio = criarRastreioPedido(pedido);
-    const precisaRastreio = pedido.status === "pago" || pedido.status === "enviado";
-    const mais = document.createElement("details");
-    mais.className = "pedido-mais";
-    const abrirMais = document.createElement("summary");
-    abrirMais.textContent = "Mais informações: mensagens, histórico e pagamentos";
-    mais.append(abrirMais, criarWhatsAppPedido(pedido, cliente), criarHistoricoPedido(pedido), observacao);
-    if (!precisaRastreio) mais.append(rastreio);
-    if (pedido.status !== "pendente") mais.append(financeiro);
-    pedidoConteudo.replaceChildren(
-        resumo,
-        criarResumoValoresPedido(pedido),
-        ...(solicitacoesPosVenda.length ? [criarSecaoPosVendaPedido(pedido, solicitacoesPosVenda)] : []),
-        entrega,
-        itens,
-        ...(pedido.status === "pendente" ? [financeiro] : []),
-        ...(precisaRastreio ? [rastreio] : []),
-        mais
-    );
+    const visaoGeral = document.createElement("div");
+    visaoGeral.className = "pedido-visao-geral";
+    visaoGeral.append(itens, criarResumoValoresPedido(pedido));
+    const secoesGerais = [visaoGeral];
+    if (pedido.observacao) {
+        const observacao = criarSecaoPedido("Observação");
+        const texto = document.createElement("p");
+        texto.textContent = pedido.observacao;
+        observacao.append(texto);
+        secoesGerais.push(observacao);
+    }
+    if (solicitacoesPosVenda.length) secoesGerais.push(criarSecaoPosVendaPedido(pedido, solicitacoesPosVenda));
+
+    const abas = criarAbasPedido([
+        { id: "visao-geral", titulo: "Visão geral", conteudo: secoesGerais },
+        { id: "pagamento", titulo: "Pagamento", conteudo: [financeiro] },
+        { id: "envio", titulo: "Envio", conteudo: [criarRastreioPedido(pedido), entrega] },
+        { id: "mensagens", titulo: "Mensagens", conteudo: [criarWhatsAppPedido(pedido, cliente, pixReembolsado)] },
+        { id: "historico", titulo: "Histórico", conteudo: [criarHistoricoPedido(pedido)] }
+    ], abaPedidoAtual, id => { abaPedidoAtual = id; });
+
+    let atalho;
+    if (formularioDevolucao && pagamento) {
+        atalho = criarBotao("Registrar devolução");
+        atalho.addEventListener("click", () => {
+            abas.selecionar("pagamento");
+            formularioDevolucao.open = true;
+            focarSecaoPedidoModal(formularioDevolucao);
+        });
+    } else if (pedido.status === "pendente") {
+        atalho = criarBotao("Ver pagamento");
+        atalho.addEventListener("click", () => abas.selecionar("pagamento", true));
+    } else if (pedido.status === "pago" && !pedido.pagamentoMercadoPagoIniciado) {
+        atalho = criarBotao("Preparar envio");
+        atalho.addEventListener("click", () => {
+            abas.selecionar("envio");
+            focarSecaoPedidoModal(pedidoConteudo.querySelector('[data-secao-pedido="rastreio"]'));
+        });
+    }
+    if (atalho) total.append(atalho);
+    const manterFoco = pedidoConteudo.contains(document.activeElement);
+    pedidoConteudo.replaceChildren(resumo, abas.elemento);
+    if (manterFoco) abas.selecionar(abaPedidoAtual, true);
 }
 
 async function carregarDetalhesPedidoNoModal(pedidoId, consulta) {
@@ -3232,6 +3383,7 @@ function focarSecaoPedidoModal(secao) {
 
 async function abrirModalPedido(pedidoId, opcoes = {}) {
     const consulta = ++consultaPedidoAtual;
+    abaPedidoAtual = opcoes.foco === "rastreio" ? "envio" : "visao-geral";
     pedidoTitulo.textContent = 'Pedido #' + pedidoId;
     pedidoConteudo.replaceChildren();
     travarScrollPagina();
@@ -3274,6 +3426,7 @@ pixModal.addEventListener("close", () => {
     pixConfirmacaoActions = null;
     pixConfirmacaoPedidoDetalheId = null;
     pixConfirmacaoDados.replaceChildren();
+    pixConfirmacaoTransacao.value = "";
     pixConfirmacaoConfirmar.disabled = false;
     pixConfirmacaoCancelar.disabled = false;
     setFeedback(pixConfirmacaoFeedback, "");
@@ -3380,10 +3533,10 @@ function criarCelulaProximaAcaoPedido(pedido) {
         const espera = document.createElement("small");
         espera.textContent = tempoEsperaPagamento(pedido);
         wrapper.append(espera);
-        if (Date.now() - new Date(pedido.criadoEm).getTime() >= 86400000) {
+        if (pedido.pixPrazo?.vencido ?? (Date.now() - new Date(pedido.criadoEm).getTime() >= 86400000)) {
             wrapper.classList.add("pedido-pix-revisar");
             const aviso = document.createElement("strong");
-            aviso.textContent = "Revisar pagamento";
+            aviso.textContent = pedido.pixPrazo?.vencido ? "Prazo Pix encerrado" : "Revisar pagamento";
             wrapper.append(aviso);
         }
     }
@@ -3438,11 +3591,18 @@ function criarLinhaPedido(pedido) {
     const tdActions = document.createElement("td");
     tdActions.append(actions);
 
+    const situacao = document.createElement("div");
+    situacao.className = "pedido-status-lista";
+    situacao.append(criarStatusBadge(pedido.status));
+    if (pedido.pixManualReembolsado) {
+        situacao.append(criarStatusBadge("reembolsado", "Pix reembolsado"));
+    }
+
     tr.append(
         criarCelula(pedido.id),
         criarCelulaClientePedido(pedido),
         criarCelula(formatarMoeda(pedido.total)),
-        criarCelulaComConteudo(criarStatusBadge(pedido.status)),
+        criarCelulaComConteudo(situacao),
         criarCelulaProximaAcaoPedido(pedido),
         criarCelula(formatarDataCurta(pedido.criadoEm), "pedido-data-cell"),
         tdActions
@@ -3551,7 +3711,7 @@ function abrirModalConfirmacaoPix(pedido, actions = null, pedidoDetalheId = null
     setFeedback(pixConfirmacaoFeedback, "");
     travarScrollPagina();
     pixModal.showModal();
-    pixConfirmacaoCancelar.focus();
+    pixConfirmacaoTransacao.focus();
 }
 
 async function registrarPagamentoPedido() {
@@ -3559,9 +3719,9 @@ async function registrarPagamentoPedido() {
     const actions = pixConfirmacaoActions;
     const pedidoDetalheId = pixConfirmacaoPedidoDetalheId;
 
-    if (!pedido || actions?.dataset.atualizando === "true") return;
+    if (!pedido || pixConfirmacaoConfirmar.disabled || actions?.dataset.atualizando === "true") return;
 
-    const metodo = "pix";
+    const pixEndToEndId = pixConfirmacaoTransacao.value.trim();
 
     if (actions) {
         actions.dataset.atualizando = "true";
@@ -3577,7 +3737,8 @@ async function registrarPagamentoPedido() {
             method: "POST",
             body: JSON.stringify({
                 pedidoId: pedido.id,
-                metodo
+                metodo: "pix",
+                pixEndToEndId
             })
         });
 

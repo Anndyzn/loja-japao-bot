@@ -1,4 +1,7 @@
+let timerPrazoPix;
+
 export function criarQuadroPix(pedido) {
+    clearTimeout(timerPrazoPix);
     if (pedido.status !== "pendente" || pedido.pagamento?.status === "aprovado") {
         return null;
     }
@@ -8,6 +11,22 @@ export function criarQuadroPix(pedido) {
     const titulo = document.createElement("h3");
     titulo.textContent = "Pagamento por Pix";
     quadro.append(titulo);
+
+    const prazo = Date.parse(pedido.pixPrazo?.pagarAte);
+    const vencido = () => pedido.pixPrazo?.vencido || Date.now() >= prazo;
+    function mostrarPrazoEncerrado() {
+        titulo.textContent = "Prazo do Pix encerrado";
+        const aviso = document.createElement("p");
+        aviso.textContent = "Se você já pagou, aguarde a conferência. Se ainda não pagou, fale com a loja antes de transferir.";
+        const atendimento = document.createElement("a");
+        atendimento.href = "/loja/atendimento";
+        atendimento.textContent = "Falar com a loja";
+        quadro.replaceChildren(titulo, aviso, atendimento);
+    }
+    if (vencido()) {
+        mostrarPrazoEncerrado();
+        return quadro;
+    }
 
     const orientacao = document.createElement("p");
     if (!pedido.pix?.chave || !pedido.pix?.recebedor) {
@@ -34,6 +53,10 @@ export function criarQuadroPix(pedido) {
     const feedback = document.createElement("p");
     feedback.setAttribute("role", "status");
     copiar.addEventListener("click", async () => {
+        if (vencido()) {
+            mostrarPrazoEncerrado();
+            return;
+        }
         try {
             await navigator.clipboard.writeText(pedido.pix.chave);
             feedback.textContent = "Chave copiada. Abra o aplicativo do seu banco e escolha pagar por chave Pix.";
@@ -44,6 +67,15 @@ export function criarQuadroPix(pedido) {
         }
     });
 
+    if (Number.isFinite(prazo)) {
+        const limite = document.createElement("p");
+        const data = new Intl.DateTimeFormat("pt-BR", {
+            dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo"
+        }).format(prazo);
+        limite.textContent = "Pague até " + data + " (horário de Brasília).";
+        quadro.append(limite);
+        timerPrazoPix = setTimeout(mostrarPrazoEncerrado, Math.max(0, prazo - Date.now()));
+    }
     orientacao.textContent = "No aplicativo do banco, escolha Pix por chave, cole a chave e informe o valor acima. Confira o recebedor antes de confirmar. Se ja pagou, aguarde a confirmacao da loja; nao pague novamente. O pedido continua pendente ate a conferencia manual.";
     quadro.append(valor, recebedor, rotulo, copiar, feedback, orientacao);
     return quadro;

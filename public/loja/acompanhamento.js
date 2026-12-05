@@ -210,6 +210,8 @@ function criarProximaOrientacao(pedido) {
         descricao.textContent = "A consulta ao pagamento esta indisponivel no momento. Nao faca outro pagamento; fale com a loja se precisar de ajuda.";
     } else if (pedido.mercadoPago?.disponivel) {
         descricao.textContent = "Use o botao de pagamento abaixo. Depois, volte a esta pagina para conferir a confirmacao.";
+    } else if (pedido.pixPrazo?.vencido) {
+        descricao.textContent = "A loja vai revisar este pedido. Se já pagou, aguarde a conferência. Antes de pagar fora do prazo, fale com a loja.";
     } else {
         descricao.textContent = "Confira o valor e a chave Pix abaixo. Depois de pagar, aguarde a confirmacao da loja nesta pagina.";
     }
@@ -321,6 +323,11 @@ function renderizarPedido(pedido) {
     const metodoPagamento = document.createElement("p");
     metodoPagamento.textContent = pedido.pagamento.metodo ? "Forma de pagamento: " + pedido.pagamento.metodo : pedidoCancelado ? "Consulte a loja se precisar de ajuda com o pagamento." : "A loja confirmará o recebimento do pagamento.";
     pagamento.append(rotuloPagamento, tituloPagamento, metodoPagamento);
+    if (pedido.pagamento.status === "reembolsado") {
+        const valorDevolvido = document.createElement("p");
+        valorDevolvido.textContent = "Valor devolvido: " + formatarMoeda(pedido.pagamento.valor);
+        pagamento.append(valorDevolvido);
+    }
 
     const itens = document.createElement("article");
     itens.className = "tracking-card";

@@ -1,7 +1,7 @@
 import { resumoMercadoPago } from "./mercado-pago.service.js";
 import type { StatusPedido } from "../../generated/prisma/client.js";
 import { prisma } from "../lib/prisma.js";
-import { obterPixManual } from "./pix.service.js";
+import { obterDadosPixManual } from "./pix.service.js";
 
 function obterMensagemAcompanhamento(status: StatusPedido) {
     if (status === "pendente") {
@@ -66,16 +66,16 @@ export async function obterAcompanhamentoPedido(pedidoId: number, clienteAutenti
     }
 
     const pagamentoAprovado = pedido.pagamentos.find((pagamento) => pagamento.status === "aprovado" || pagamento.status === "reembolsado");
-    const reembolsado = pagamentoAprovado?.status === "reembolsado";
-
     const mercadoPago = await resumoMercadoPago(pedido.id);
+    const mensagemReembolso = pagamentoAprovado?.pixDevolucaoId ? "Pedido cancelado. Pix devolvido." :
+        pagamentoAprovado?.status === "reembolsado" ? "Pedido cancelado. Pagamento de teste reembolsado." : null;
     const acompanhamento = {
         mercadoPago,
         pedidoId: pedido.id,
         status: pedido.status,
-        mensagem: reembolsado ? "Pedido cancelado. Pagamento de teste reembolsado." :
-            mercadoPago.revisao ? "Pagamento em revisao. Fale com a loja antes de continuar." : obterMensagemAcompanhamento(pedido.status),
-        pix: obterPixManual(pagamentoAprovado ? undefined : pedido.status),
+        mensagem: mensagemReembolso ?? (mercadoPago.revisao
+            ? "Pagamento em revisao. Fale com a loja antes de continuar." : obterMensagemAcompanhamento(pedido.status)),
+        ...obterDadosPixManual(pagamentoAprovado || mercadoPago.iniciada ? undefined : pedido),
         rastreio: pedido.status === "enviado" && pedido.transportadora && pedido.codigoRastreio
             ? { transportadora: pedido.transportadora, codigo: pedido.codigoRastreio }
             : null,

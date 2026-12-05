@@ -5,6 +5,7 @@ class Elemento {
     children=[];events={};textContent='';disabled=false;hidden=false;
     constructor(tag){this.tag=tag;}
     append(...itens){this.children.push(...itens);}
+    replaceChildren(...itens){this.children=itens;}
     setAttribute(){}
     addEventListener(nome,acao){this.events[nome]=acao;}
 }
@@ -37,6 +38,25 @@ test('botao envia apenas id do pedido com protecao CSRF; URL externa indevida na
         await botao.events.click();assert.equal(destinos.length,0);assert.equal(botao.disabled,false);assert.equal(fechada,true);
         assert.ok(nodes.some(n=>n.textContent.includes('link de pagamento')));
     }finally{interceptar.mock.restore();}
+});
+
+test('Pix manual mostra o prazo e oculta a chave quando o prazo termina com a tela aberta',()=>{
+    let encerrarPrazo;
+    const temporizador=mock.method(globalThis,'setTimeout',(callback)=>{encerrarPrazo=callback;return 1;});
+    try {
+        const pagueAte=new Date(Date.now()+60000).toISOString();
+        const manual={...pedido,mercadoPago:null,pix:{chave:'chave-teste',recebedor:'Loja'},pixPrazo:{pagarAte:pagueAte,vencido:false}};
+        const quadro=criarQuadroPagamento(manual);
+        assert.ok(arvore(quadro).some(n=>n.textContent.startsWith('Pague até ')));
+        assert.ok(arvore(quadro).some(n=>n.value==='chave-teste'));
+        assert.equal(typeof encerrarPrazo,'function');
+        encerrarPrazo();
+        assert.ok(arvore(quadro).some(n=>n.textContent==='Prazo do Pix encerrado'));
+        assert.ok(arvore(quadro).some(n=>n.href==='/loja/atendimento'));
+        assert.ok(!arvore(quadro).some(n=>n.tag==='input'||n.tag==='button'));
+        const expirado=criarQuadroPagamento({...manual,pixPrazo:{pagarAte:pagueAte,vencido:true}});
+        assert.ok(!arvore(expirado).some(n=>n.tag==='input'||n.tag==='button'));
+    } finally {temporizador.mock.restore();}
 });
 test('pagamento abre em outra aba e deixa acompanhamento na loja',async()=>{
     const destinos=[];globalThis.location={assign:url=>destinos.push(url)};

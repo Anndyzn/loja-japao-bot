@@ -165,6 +165,9 @@ model ItemPedido {
 
 model Pagamento {
   mercadoPagoId String? @unique
+  pixEndToEndId String? @unique @db.VarChar(32)
+  pixDevolucaoId String? @unique @db.VarChar(32)
+  pixDevolucaoRegistradaEm DateTime?
   id        Int             @id @default(autoincrement())
   pedidoId  Int
   pedido    Pedido          @relation(fields: [pedidoId], references: [id])

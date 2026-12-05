@@ -1,6 +1,7 @@
 import type { MetodoPagamento, StatusPagamento } from "../../generated/prisma/client.js";
 import { prisma } from "../lib/prisma.js";
 import { bloquearPedido } from "../utils/bloqueios.js";
+import { lerIdTransacaoPix } from "./pix.service.js";
 
 export type { MetodoPagamento } from "../../generated/prisma/client.js";
 
@@ -11,6 +12,9 @@ type PagamentoResposta = {
     metodo: MetodoPagamento;
     status: StatusPagamento;
     criadoEm: string;
+    pixEndToEndId?: string;
+    pixDevolucaoId?: string;
+    pixDevolucaoRegistradaEm?: string;
 };
 
 type PagamentoBanco = {
@@ -20,11 +24,15 @@ type PagamentoBanco = {
     metodo: MetodoPagamento;
     status: StatusPagamento;
     criadoEm: Date;
+    pixEndToEndId: string | null;
+    pixDevolucaoId: string | null;
+    pixDevolucaoRegistradaEm: Date | null;
 };
 
 type ResultadoCriacaoPagamento = {
     pagamento?: PagamentoResposta;
     mensagemErro?: string;
+    statusHttp?: 400 | 404 | 409;
 };
 
 function formatarPagamento(pagamento: PagamentoBanco): PagamentoResposta {
@@ -34,7 +42,12 @@ function formatarPagamento(pagamento: PagamentoBanco): PagamentoResposta {
         valor: Number(pagamento.valor),
         metodo: pagamento.metodo,
         status: pagamento.status,
-        criadoEm: pagamento.criadoEm.toISOString()
+        criadoEm: pagamento.criadoEm.toISOString(),
+        ...(pagamento.pixEndToEndId ? { pixEndToEndId: pagamento.pixEndToEndId } : {}),
+        ...(pagamento.pixDevolucaoId && pagamento.pixDevolucaoRegistradaEm ? {
+            pixDevolucaoId: pagamento.pixDevolucaoId,
+            pixDevolucaoRegistradaEm: pagamento.pixDevolucaoRegistradaEm.toISOString()
+        } : {})
     };
 }
 
@@ -77,9 +90,15 @@ export async function obterPagamentosPorPedidoId(pedidoId: number) {
 
 export async function criarPagamento(
     pedidoId: number,
-    metodo: MetodoPagamento
+    metodo: MetodoPagamento,
+    idTransacaoPix: unknown
 ): Promise<ResultadoCriacaoPagamento> {
     if (metodo !== "pix") return { mensagemErro: "Novos pagamentos aceitam somente Pix" };
+
+    const pixEndToEndId = lerIdTransacaoPix(idTransacaoPix);
+    if (!pixEndToEndId) {
+        return { mensagemErro: "Informe o ID da transação Pix (EndToEndId) de 32 caracteres, conforme aparece no seu banco." };
+    }
 
     return await prisma.$transaction(async (tx) => {
         await bloquearPedido(tx, pedidoId);
@@ -91,7 +110,8 @@ export async function criarPagamento(
 
         if (!pedido) {
             return {
-                mensagemErro: "Pedido nao encontrado"
+                mensagemErro: "Pedido nao encontrado",
+                statusHttp: 404
             };
         }
 
@@ -118,13 +138,21 @@ export async function criarPagamento(
             return { mensagemErro: "Pedido ja possui pagamento aprovado. Confira os detalhes antes de continuar" };
         }
 
-        const novoPagamento = await tx.pagamento.create({
+        const [novoPagamento] = await tx.pagamento.createManyAndReturn({
             data: {
                 pedidoId,
                 valor: Number(pedido.total),
-                metodo
-            }
+                metodo,
+                pixEndToEndId
+            },
+            skipDuplicates: true
         });
+        if (!novoPagamento) {
+            return {
+                mensagemErro: "Essa transação Pix já foi registrada. Confira o ID no extrato antes de confirmar.",
+                statusHttp: 409
+            };
+        }
 
         await tx.pedido.update({
             where: {

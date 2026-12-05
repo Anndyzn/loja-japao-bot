@@ -1,7 +1,8 @@
 import { prisma } from "../lib/prisma.js";
+import { PRAZO_PIX_MANUAL_MS } from "./pix.service.js";
 
 export async function obterResumoDashboard() {
-    const limiteRevisaoPagamento = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const limiteRevisaoPagamento = new Date(Date.now() - PRAZO_PIX_MANUAL_MS);
     const incluirClientePedido = {
         cobrancaMercadoPago: { select: { revisao: true } },
         solicitacoesPosVenda: { where: { status: { not: "encerrada" } }, select: { id: true }, take: 1 },

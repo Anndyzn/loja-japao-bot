@@ -2,6 +2,7 @@ import type { Request, Response } from "express";
 import type { MetodoPagamento } from "../services/pagamentos.service.js";
 import { criarPagamento, obterPagamentoPorId, obterPagamentosPorPedidoId, obterTodosPagamentos } from "../services/pagamentos.service.js";
 import { obterPedidoPorId } from "../services/pedidos.service.js";
+import { ErroDevolucaoPix, registrarDevolucaoPix } from "../services/pix-devolucao.service.js";
 import { idEhInvalido, validarCriacaoPagamento } from "../utils/validacoes.js";
 
 export async function listarPagamentos(req: Request, res: Response) {
@@ -53,7 +54,7 @@ export async function listarPagamentosPorPedido(req: Request, res: Response) {
 }
 
 export async function cadastrarPagamento(req: Request, res: Response) {
-    const { pedidoId, metodo } = req.body;
+    const { pedidoId, metodo, pixEndToEndId } = req.body ?? {};
 
     const erroValidacao = validarCriacaoPagamento(pedidoId, metodo);
 
@@ -63,19 +64,26 @@ export async function cadastrarPagamento(req: Request, res: Response) {
         });
     }
 
-    const resultado = await criarPagamento(pedidoId, metodo as MetodoPagamento);
-
-    if (resultado.mensagemErro === "Pedido nao encontrado") {
-        return res.status(404).json({
-            mensagem: resultado.mensagemErro
-        });
-    }
+    const resultado = await criarPagamento(pedidoId, metodo as MetodoPagamento, pixEndToEndId);
 
     if (resultado.mensagemErro) {
-        return res.status(400).json({
+        return res.status(resultado.statusHttp ?? 400).json({
             mensagem: resultado.mensagemErro
         });
     }
 
     return res.status(201).json(resultado.pagamento);
+}
+
+export async function cadastrarDevolucaoPix(req: Request, res: Response) {
+    const pedidoId = Number(req.params.pedidoId);
+    if (idEhInvalido(pedidoId)) return res.status(400).json({ mensagem: "Pedido inválido." });
+
+    try {
+        const { jaRegistrada } = await registrarDevolucaoPix(pedidoId, req.body ?? {});
+        return res.status(jaRegistrada ? 200 : 201).json({ mensagem: "Devolução do Pix registrada." });
+    } catch (erro) {
+        if (erro instanceof ErroDevolucaoPix) return res.status(erro.status).json({ mensagem: erro.message });
+        throw erro;
+    }
 }

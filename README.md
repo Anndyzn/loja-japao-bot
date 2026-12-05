@@ -847,7 +847,8 @@ Content-Type: application/json
 ```json
 {
   "pedidoId": 1,
-  "metodo": "pix"
+  "metodo": "pix",
+  "pixEndToEndId": "E00000000202611291000abcde123456"
 }
 ```
 
@@ -855,13 +856,28 @@ O checkout oferece somente Pix. Finalizar a compra cria um pedido pendente,
 sem registrar pagamento. O acompanhamento mostra que esta aguardando pagamento.
 
 Apos conferir o recebimento do valor total na conta bancaria, o admin usa
-Confirmar recebimento do Pix. Essa acao registra o pagamento e marca o pedido
-como pago. O historico identifica a confirmacao manual. Nao ha consulta ao banco
-nem transferencia de dinheiro feita pelo sistema.
+Confirmar recebimento do Pix e copia o ID da transacao (EndToEndId) dos detalhes
+do Pix recebido no banco. O ID tem 32 caracteres e fica visivel nos detalhes do
+pedido no admin. A acao registra o pagamento e marca o pedido como pago. O banco
+de dados bloqueia o reuso do mesmo ID em outro pedido (HTTP 409). Pagamentos
+antigos continuam consultaveis, mesmo sem ID. O exemplo acima e ficticio.
+O historico identifica a confirmacao manual. A conferencia do credito e do valor
+continua no extrato bancario.
 
 POST /pagamentos exige token admin valido (401 sem autenticacao) e aceita somente
 `pix` (400 para outros metodos). Registros antigos de cartao e boleto continuam
 disponiveis para consulta e nos filtros do admin.
+
+Para registrar uma devolução integral de Pix manual, abra um pedido cancelado no
+admin e procure a seção Pagamentos logo abaixo dos valores. Use a função de devolução na transação
+original do banco e registre no pedido depois que o banco confirmar. Informe o
+ID do Pix original, o ID da devolução (RtrId) e o valor integral devolvido.
+
+Se o Pix chegou após o cancelamento, use a mesma seção e informe o valor que
+entrou e foi devolvido por inteiro, mesmo que seja diferente do total do pedido.
+O registro aparece como Reembolsado e fica no histórico. O pedido continua
+cancelado e o estoque não muda. Esse fluxo registra uma devolução integral por
+pedido cancelado. Devoluções parciais ou depois do envio seguem no atendimento.
 
 Configure no seu `.env` local a chave que voce ja cadastrou no banco e o nome
 exato do recebedor. Preencha as duas variaveis:
@@ -890,7 +906,7 @@ Teste manual desta etapa (use pedidos de teste, sem transferencia real):
 1. Finalize um pedido na loja e confira que aparece Aguardando pagamento.
 2. No admin, confira o pedido pendente e sem registro de pagamento.
 3. Clique em Confirmar recebimento do Pix e cancele a confirmacao: deve continuar pendente.
-4. Confirme no pedido de teste: deve ficar pago, com um pagamento Pix e historico de confirmacao manual.
+4. Confirme no pedido de teste com um ID Pix ficticio valido, como o do exemplo. Deve ficar pago, com um pagamento Pix e historico de confirmacao manual. Tente repetir o ID em outro pedido do mesmo valor e confirme que ele permanece pendente.
 5. Atualize o acompanhamento publico e confira o pagamento aprovado.
 6. Confira que o botao de confirmar recebimento desaparece depois de pago.
 7. Com os dados Pix configurados, confira o valor, o recebedor e a copia da chave nas duas telas publicas.
@@ -1583,7 +1599,8 @@ atrasadas. Teste: node --test tests/conta-solicitacoes.test.mjs e npm run test:c
 
 ### Espera pelo pagamento e loja no celular
 
-- Admin > Pedidos mostra há quanto tempo cada pedido aguarda pagamento. Após 24 horas, recebe o aviso “Revisar pagamento”, sem vencimento ou cancelamento automático.
+- O prazo para pagar por Pix manual é de 24 horas a partir da criação do pedido. No modo Pix manual, a loja mostra a data e, após o prazo, oculta a chave em pedidos pendentes e orienta o cliente a falar com a loja antes de pagar.
+- Admin > Pedidos destaca o Pix manual com prazo encerrado. Confira o extrato: confirme o Pix que já entrou se o pedido ainda puder ser atendido, ou cancele manualmente depois da revisão. O estoque continua reservado até o cancelamento. Use o fluxo de devolução para um Pix recebido em pedido já cancelado.
 - O filtro “Aguardando pagamento há” aceita 12, 24, 48 ou 72 horas, aplica a seleção antes da paginação e traz os mais antigos primeiro. Confirme Pix manual apenas para pedidos sem cobrança iniciada no Mercado Pago.
 - A loja no celular tem navegação inferior (Loja, Pedidos, Solicitar, Conta e Carrinho), banner compacto, catálogo em duas colunas a partir de 360px e resumo do carrinho acima da navegação.
 - Conta, solicitação, acompanhamento e checkout usam botões maiores, campos legíveis e espaço para a navegação inferior. No computador, a navegação existente continua disponível.

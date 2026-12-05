@@ -373,7 +373,7 @@
 
                             <p id="pedido-filtro-contexto" class="filtro-contexto hidden"></p>
                             <p id="pedido-lista-resumo" class="lista-resumo"></p>
-                            <p class="pedido-espera-ajuda">Pix: após 24 horas, o pedido recebe um destaque para revisão. Isso não é um vencimento: o cancelamento é manual. Confira o recebimento antes de cancelar e liberar o estoque.</p>
+                            <p class="pedido-espera-ajuda">O prazo do Pix manual é de 24 horas. Depois disso, confira o extrato antes de cancelar o pedido e liberar o estoque. O cancelamento é manual.</p>
 
                             <p class="table-scroll-hint">Deslize a tabela para os lados para ver todas as colunas.</p>
                             <div class="table-shell" tabindex="0" role="region" aria-label="Tabela com rolagem horizontal">
@@ -752,8 +752,17 @@
                 <div id="pix-confirmacao-dados" class="pix-confirmacao-grid"></div>
 
                 <p class="solicitacao-info-box">
-                    Confirme somente depois de conferir na sua conta se o valor do Pix foi recebido.
-                    Esta acao vai registrar o pagamento e marcar o pedido como pago.
+                    Confira o crédito e o valor no extrato da sua conta antes de marcar o pedido como pago.
+                </p>
+
+                <label for="pix-confirmacao-transacao">
+                    ID da transação Pix (EndToEndId)
+                    <input id="pix-confirmacao-transacao" type="text" required
+                        spellcheck="false" autocomplete="off" autocapitalize="off"
+                        aria-describedby="pix-confirmacao-transacao-ajuda">
+                </label>
+                <p id="pix-confirmacao-transacao-ajuda" class="field-hint">
+                    Copie o ID de 32 caracteres dos detalhes do Pix recebido no seu banco.
                 </p>
 
                 <p id="pix-confirmacao-feedback" class="feedback" role="status"></p>

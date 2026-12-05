@@ -8,7 +8,10 @@ if(!/^loja_japao_test_[a-f0-9]{32}$/.test(nome??'') || new URL(process.env.DATAB
 const {prisma}=await import('../src/lib/prisma.ts');
 const {criarPedido:criarPedidoReal,atualizarStatusPedidoPorId:status,atualizarRastreioPedidoPorId:rastreio}=await import('../src/services/pedidos.service.ts');
 const {solicitarPosVenda,atualizarPosVenda}=await import('../src/services/pos-venda.service.ts');
-const {criarPagamento:pagar}=await import('../src/services/pagamentos.service.ts');
+const {obterAcompanhamentoPedido}=await import('../src/services/acompanhamento.service.ts');
+const {criarPagamento}=await import('../src/services/pagamentos.service.ts');
+const idPixTeste=()=> 'E00000000202611291000'+randomUUID().slice(-11);
+const pagar=(pedidoId,metodo)=>criarPagamento(pedidoId,metodo,idPixTeste());
 const {assinarCotacaoFrete,cotarFrete,validarCotacaoFrete}=await import('../src/services/fretes.service.ts');
 const {env}=await import('../src/config/env.ts');
 const freteTeste={valor:18.75,servicoId:'1',servico:'PAC',transportadora:'Correios',prazoDias:5,ambiente:'sandbox'};
@@ -227,6 +230,7 @@ test('contas de clientes e checkout autenticado via HTTP', async t => {
     const {contaClienteRoutes}=await import('../src/routes/conta-cliente.routes.ts');
     const {clientesRoutes}=await import('../src/routes/clientes.routes.ts');
     const {pedidosRoutes}=await import('../src/routes/pedidos.routes.ts');
+    const {pagamentosRoutes}=await import('../src/routes/pagamentos.routes.ts');
     const {solicitacoesRoutes}=await import('../src/routes/solicitacoes.routes.ts');
     const {gerarTokenAdmin}=await import('../src/utils/tokens.ts');
     const {tratarErros,tratarRotaNaoEncontrada}=await import('../src/middlewares/erros.middleware.ts');
@@ -238,7 +242,7 @@ test('contas de clientes e checkout autenticado via HTTP', async t => {
     app.set('trust proxy',true);
     app.use('/produtos',produtosRoutes);
     app.use('/dashboard',dashboardRoutes);app.use('/checkout',checkoutRoutes);app.use('/conta',contaClienteRoutes);app.use('/clientes',clientesRoutes);
-    app.use('/pedidos',pedidosRoutes);app.use('/solicitacoes',solicitacoesRoutes);app.use(tratarRotaNaoEncontrada);app.use(tratarErros);
+    app.use('/pedidos',pedidosRoutes);app.use('/pagamentos',pagamentosRoutes);app.use('/solicitacoes',solicitacoesRoutes);app.use(tratarRotaNaoEncontrada);app.use(tratarErros);
     const server=app.listen(0,'127.0.0.1');await once(server,'listening');
     const base='http://127.0.0.1:'+server.address().port;
     const tokenAdmin=gerarTokenAdmin({id:1,email:'admin-teste@example.com'});
@@ -270,6 +274,83 @@ test('contas de clientes e checkout autenticado via HTTP', async t => {
     const envioMock=mock.method(emailRecuperacao,'enviar',async(email,token)=>{if(falharEmail)throw Error('Falha SMTP de teste');emails.push({email,token});});
     let cookie,clienteId,primeiroPedido;
     try {
+
+        await t.test('admin concilia pedidos do mesmo valor sem reutilizar a mesma transacao Pix',async()=>{
+            const a=await fixture(), b=await fixture();
+            const idPix=idPixTeste();
+            const dadosPix={pedidoId:a.id,metodo:'pix',pixEndToEndId:idPix};
+            const confirmar=body=>post('/pagamentos',body,undefined,{admin:true});
+            assert.equal((await post('/pagamentos',dadosPix)).status,401);
+            assert.equal((await confirmar({...dadosPix,pixEndToEndId:undefined})).status,400);
+            assert.equal((await confirmar({...dadosPix,pixEndToEndId:'chave-pix'})).status,400);
+            const respostas=await Promise.all([
+                confirmar({...dadosPix,pixEndToEndId:' '+idPix+' '}),
+                confirmar({...dadosPix,pedidoId:b.id})
+            ]);
+            assert.deepEqual(respostas.map(r=>r.status).sort(),[201,409]);
+            const pagamento=respostas.find(r=>r.status===201).body;
+            assert.equal(pagamento.pixEndToEndId,idPix);
+            const pendente=pagamento.pedidoId===a.id?b:a;
+            const pedidoPendente=await estado(pendente.id);
+            assert.equal(pedidoPendente.status,'pendente');
+            assert.equal(pedidoPendente.pagamentos.length,0);
+            assert.equal(pedidoPendente.historico.some(item=>item.status==='pago'),false);
+            assert.equal(await estoque(pendente.p),4);
+            const outroPix=await confirmar({...dadosPix,pedidoId:pendente.id,pixEndToEndId:idPixTeste()});
+            assert.equal(outroPix.status,201);
+            assert.equal(outroPix.body.valor,pagamento.valor);
+            assert.equal((await estado(pendente.id)).status,'pago');
+            assert.equal((await request('/pagamentos/'+pagamento.id)).status,401);
+            assert.equal((await request('/pagamentos/'+pagamento.id,{admin:true})).body.pixEndToEndId,idPix);
+        });
+
+        await t.test('admin registra devolução integral de Pix cancelado e Pix tardio sem reabrir pedido ou repor estoque',async()=>{
+            const pago=await fixture(), tardio=await fixture(), terceiro=await fixture();
+            const pixOriginal=await pagar(pago.id,'pix');
+            assert.ok(pixOriginal.pagamento);
+            const dadosDevolucao={
+                pixEndToEndId:pixOriginal.pagamento.pixEndToEndId,
+                pixDevolucaoId:'D'+idPixTeste().slice(1),
+                valor:pixOriginal.pagamento.valor.toFixed(2).replace('.',',')
+            };
+            const rota=id=>'/pagamentos/pedido/'+id+'/devolucao-pix';
+            const devolver=(id,body)=>post(rota(id),body,undefined,{admin:true});
+            assert.equal((await post(rota(pago.id),dadosDevolucao)).status,401);
+            assert.equal((await devolver(pago.id,dadosDevolucao)).status,409);
+            for(const pedido of [pago,tardio,terceiro]) assert.ok((await status(pedido.id,'cancelado')).pedido);
+            assert.equal((await devolver(pago.id,{...dadosDevolucao,valor:'1,00'})).status,409);
+            assert.equal((await devolver(pago.id,{...dadosDevolucao,pixEndToEndId:idPixTeste()})).status,409);
+            const listarCancelado=async()=> (await request('/pedidos?status=cancelado&busca=%23'+pago.id,{admin:true})).body;
+            assert.equal((await listarCancelado()).dados.find(item=>item.id===pago.id)?.pixManualReembolsado,false);
+            assert.equal((await devolver(pago.id,dadosDevolucao)).status,201);
+            assert.equal((await devolver(pago.id,dadosDevolucao)).status,200);
+            const listaAtualizada=await listarCancelado();
+            const pedidoNaLista=listaAtualizada.dados.find(item=>item.id===pago.id);
+            assert.equal(pedidoNaLista?.status,'cancelado');
+            assert.equal(pedidoNaLista.pixManualReembolsado,true);
+            assert.ok(!JSON.stringify(pedidoNaLista).includes(dadosDevolucao.pixDevolucaoId));
+            const detalhes=(await request('/pagamentos/pedido/'+pago.id,{admin:true})).body;
+            assert.equal(detalhes[0].status,'reembolsado');
+            assert.equal(detalhes[0].pixDevolucaoId,dadosDevolucao.pixDevolucaoId);
+            assert.ok(detalhes[0].pixDevolucaoRegistradaEm);
+            assert.equal((await devolver(terceiro.id,{...dadosDevolucao,pixEndToEndId:idPixTeste()})).status,409);
+            assert.equal((await devolver(terceiro.id,{...dadosDevolucao,pixDevolucaoId:'D'+idPixTeste().slice(1)})).status,409);
+            assert.equal((await estado(terceiro.id)).pagamentos.length,0);
+            const dadosPixTardio={pixEndToEndId:idPixTeste(),pixDevolucaoId:'D'+idPixTeste().slice(1),valor:'3,25'};
+            assert.equal((await devolver(tardio.id,dadosPixTardio)).status,201);
+            const pedidoTardio=await estado(tardio.id);
+            assert.equal(pedidoTardio.status,'cancelado');
+            assert.equal(pedidoTardio.pagamentos[0].status,'reembolsado');
+            assert.equal(Number(pedidoTardio.pagamentos[0].valor),3.25);
+            assert.equal(pedidoTardio.historico.some(item=>item.status==='pago'),false);
+            assert.equal(await estoque(pago.p),5);
+            assert.equal(await estoque(tardio.p),5);
+            assert.equal((await estado(pago.id)).historico.filter(item=>item.descricao.includes('Devolução integral')).length,1);
+            const {acompanhamento}=await obterAcompanhamentoPedido(tardio.id,cliente.id);
+            assert.equal(acompanhamento.mensagem,'Pedido cancelado. Pix devolvido.');
+            assert.equal(acompanhamento.pagamento.valor,3.25);
+            assert.ok(!JSON.stringify(acompanhamento).includes(dadosPixTardio.pixDevolucaoId));
+        });
 
         await t.test('categorias permitem classificar, filtrar, editar e remover sem perder dados',async()=>{
             const categorias=await request('/produtos/categorias');assert.equal(categorias.status,200);assert.equal(categorias.body.length,7);
@@ -506,6 +587,45 @@ test('contas de clientes e checkout autenticado via HTTP', async t => {
             await status(criado.body.id,'cancelado');
             const cancelado=await post('/checkout',body,cookie,options);assert.equal(cancelado.status,200);assert.equal(cancelado.body.status,'cancelado');assert.equal(await estoque(p),1);
             assert.equal(cancelado.body.checkoutHash,undefined);assert.equal(cancelado.body.checkoutChave,undefined);
+        });
+        await t.test('prazo Pix aparece no checkout e, vencido, oculta a chave sem cancelar nem liberar estoque',async()=>{
+            const anterior={chave:env.PIX_CHAVE,recebedor:env.PIX_RECEBEDOR,mp:env.MERCADO_PAGO};
+            env.PIX_CHAVE='chave-pix-ficticia';
+            env.PIX_RECEBEDOR='Loja ficticia';
+            env.MERCADO_PAGO=null;
+            try {
+                const p=await produto(1), chave=randomUUID();
+                const criado=await post('/checkout',await compra(p),cookie,{headers:{'Idempotency-Key':chave}});
+                assert.equal(criado.status,201);
+                const {id,criadoEm,pixPrazo}=criado.body;
+                assert.equal(Date.parse(pixPrazo.pagarAte)-Date.parse(criadoEm),24*60*60*1000);
+                assert.equal(pixPrazo.vencido,false);
+                assert.equal(criado.body.pix.chave,'chave-pix-ficticia');
+                const antes=await request('/pedidos/'+id+'/acompanhamento',{cookie});
+                assert.deepEqual(antes.body.pixPrazo,pixPrazo);
+
+                await prisma.pedido.update({where:{id},data:{criadoEm:new Date(Date.now()-25*60*60*1000)}});
+                const expirado=await request('/pedidos/'+id+'/acompanhamento',{cookie});
+                const recuperado=await request('/checkout/'+chave,{cookie});
+                for(const resposta of [expirado,recuperado]) {
+                    assert.equal(resposta.status,200);
+                    assert.equal(resposta.body.pixPrazo.vencido,true);
+                    assert.equal(resposta.body.pix,null);
+                    assert.equal(resposta.body.status,'pendente');
+                }
+                const admin=await request('/pedidos?status=pendente&busca=%23'+id,{admin:true});
+                assert.equal(admin.body.dados.find(item=>item.id===id)?.pixPrazo.vencido,true);
+                const detalhes=await request('/pedidos/'+id,{admin:true});
+                assert.equal(detalhes.body.pix,null);
+                assert.equal(await estoque(p),0);
+                assert.equal((await estado(id)).pagamentos.length,0);
+                assert.ok((await status(id,'cancelado')).pedido);
+                assert.equal(await estoque(p),1);
+            } finally {
+                env.PIX_CHAVE=anterior.chave;
+                env.PIX_RECEBEDOR=anterior.recebedor;
+                env.MERCADO_PAGO=anterior.mp;
+            }
         });
         await t.test('recuperacao exige conta e nao revela tentativas de outros clientes',async()=>{
             const p=await produto(),body=await compra(p),chave=randomUUID();
