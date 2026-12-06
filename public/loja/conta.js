@@ -4,7 +4,7 @@ import { prepararFormularioConta } from "./conta-formulario.js";
 import { aplicarConfiguracaoPublica } from "./configuracao.js";
 import { contaApi, obterContaCliente, destinoAposLogin } from "./conta-api.js";
 import { esquecerUltimoPedido } from "./pedido-sessao.js";
-void aplicarConfiguracaoPublica("Minha conta");
+const configuracaoConta = aplicarConfiguracaoPublica("Minha conta");
 const el = id => document.getElementById(id);
 const feedback = mensagem => { el("conta-feedback").textContent = mensagem; };
 const enderecoConta = iniciarEnderecoConta();
@@ -86,9 +86,18 @@ for (const [id,rota] of [["conta-entrar","entrar"],["conta-cadastro","registrar"
         feedback("");
         if (!validacao.validar()) { avisar("Confira os campos destacados antes de continuar.", true); return; }
         const dados = formulario(form);
-        delete dados.confirmacao;delete dados.ciencia;if (rota === "redefinir-senha") dados.token = recuperacao;
+        delete dados.confirmacao;
+        if (rota === "redefinir-senha") dados.token = recuperacao;
         form.inert=true;form.setAttribute("aria-busy", "true");avisar("Aguarde...");
         try {
+            if (rota === "registrar") {
+                const versao = (await configuracaoConta).cadastro?.versaoAvisos;
+                if (!versao) {
+                    avisar("Não foi possível carregar os avisos. Recarregue a página para tentar novamente.", true);
+                    return;
+                }
+                dados.versaoAvisos = versao;
+            }
             await contaApi("/conta/" + rota,dados);consultaPedidos++;recuperacao=null;pagina=1;form.reset();esquecerUltimoPedido();
             if (rota === "redefinir-senha") {
                 enderecoConta.limpar();solicitacoesConta.limpar();el("conta-pedidos").replaceChildren();

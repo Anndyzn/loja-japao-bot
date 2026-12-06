@@ -1,0 +1,75 @@
+databases:
+  - name: hk-nippon-store-db
+    region: virginia
+    plan: 0.1c-256mb
+    postgresMajorVersion: "16"
+    diskSizeGB: 1
+    storageAutoscalingEnabled: false
+    ipAllowList: []
+
+services:
+  - type: web
+    name: hk-nippon-store-privada
+    runtime: node
+    region: virginia
+    plan: 0.5c-512mb
+    autoDeployTrigger: "off"
+    healthCheckPath: /health
+    buildCommand: npm ci --include=dev && npm run build:deploy
+    preDeployCommand: npm run db:deploy && npm run db:seed
+    startCommand: >-
+      export APP_URL_PUBLICA="${APP_URL_PUBLICA:-$RENDER_EXTERNAL_URL}" &&
+      : "${LOJA_PREVIA_SENHA:?Configure a senha da previa no Render}" &&
+      npm run verificar:deploy &&
+      npm start
+    disk:
+      name: fotos-produtos
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: ">=24.22.0 <25"
+      - key: TRUST_PROXY
+        value: "true"
+      - key: UPLOADS_DIR
+        value: /var/data/uploads
+      - key: DATABASE_URL
+        fromDatabase:
+          name: hk-nippon-store-db
+          property: connectionString
+      - key: AUTH_TOKEN_SECRET
+        generateValue: true
+      - key: LOJA_PREVIA_SENHA
+        generateValue: true
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        generateValue: true
+      - key: LOJA_CONTATO_EMAIL
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_REMETENTE
+        sync: false
+      - key: PIX_CHAVE
+        sync: false
+      - key: PIX_RECEBEDOR
+        sync: false
+      - key: FRETE_CEP_ORIGEM
+        sync: false
+      - key: MELHOR_ENVIO_AMBIENTE
+        value: production
+      - key: MELHOR_ENVIO_TOKEN
+        sync: false
+      - key: MELHOR_ENVIO_CONTATO
+        sync: false
+      - key: MERCADO_PAGO_MODO
+        value: desativado

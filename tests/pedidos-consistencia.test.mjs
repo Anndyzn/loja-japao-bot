@@ -1,4 +1,9 @@
-import { randomUUID } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdtemp, rmdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { test, after, mock } from 'node:test';
 import assert from 'node:assert/strict';
 const nome=process.env.CONSISTENCIA_DATABASE_NAME;
@@ -28,6 +33,43 @@ async function criar(p,quantidade=1){return criarPedido(cliente.id,[{produtoId:p
 async function fixture(){const p=await produto();const result=await criar(p);assert.ok(result.pedido);return {p,id:result.pedido.id};}
 async function estoque(p){return (await prisma.produto.findUniqueOrThrow({where:{id:p.id}})).estoque;}
 async function estado(id){return prisma.pedido.findUniqueOrThrow({where:{id},include:{pagamentos:true,historico:true}});}
+
+test('seed de producao sem arquivo .env cria apenas o admin e preserva a senha ao repetir', async t => {
+    const pastaSemEnv = await mkdtemp(join(tmpdir(), 'loja-seed-'));
+    t.after(() => rmdir(pastaSemEnv));
+    const script = fileURLToPath(new URL('../scripts/seed.mjs', import.meta.url));
+    const email = 'admin-seed@example.com';
+    const senha = 'Senha-De-SEED-123!';
+    const rodarSeed = senhaAdmin => execFileSync(process.execPath, [script], {
+        cwd: pastaSemEnv,
+        stdio: 'pipe',
+        env: {
+            ...process.env,
+            NODE_ENV: 'production',
+            ADMIN_EMAIL: '  ADMIN-SEED@EXAMPLE.COM  ',
+            ADMIN_PASSWORD: senhaAdmin
+        }
+    });
+
+    const produtosAntes = await prisma.produto.count();
+    const clientesAntes = await prisma.cliente.count();
+    const adminsAntes = await prisma.admin.count();
+    assert.throws(() => rodarSeed('admin123'), { status: 1 });
+    assert.equal(await prisma.admin.count(), adminsAntes);
+
+    const { loginAdmin } = await import('../src/services/auth.service.ts');
+    rodarSeed(senha);
+    const login = await loginAdmin(email, senha);
+    assert.equal(login?.admin.email, email);
+
+    const outraSenha = 'Outra-Senha-SEED-123!';
+    rodarSeed(outraSenha);
+    assert.equal((await loginAdmin(email, senha))?.admin.id, login.admin.id);
+    assert.equal(await loginAdmin(email, outraSenha), undefined);
+    assert.equal(await prisma.admin.count(), adminsAntes + 1);
+    assert.equal(await prisma.produto.count(), produtosAntes);
+    assert.equal(await prisma.cliente.count(), clientesAntes);
+});
 
 test('solicitacao de cancelamento registra atendimento sem alterar pagamento, pedido ou estoque', async()=>{
     const {p,id}=await fixture();
@@ -232,7 +274,11 @@ test('contas de clientes e checkout autenticado via HTTP', async t => {
     const {pedidosRoutes}=await import('../src/routes/pedidos.routes.ts');
     const {pagamentosRoutes}=await import('../src/routes/pagamentos.routes.ts');
     const {solicitacoesRoutes}=await import('../src/routes/solicitacoes.routes.ts');
-    const {gerarTokenAdmin}=await import('../src/utils/tokens.ts');
+    const {authRoutes}=await import('../src/routes/auth.routes.ts');
+    const {homeRoutes}=await import('../src/routes/home.routes.ts');
+    const {VERSAO_AVISOS_CADASTRO}=await import('../src/config/avisos-cadastro.ts');
+    const {fretesRoutes}=await import('../src/routes/fretes.routes.ts');
+    const {gerarHashSenha}=await import('../src/utils/senhas.ts');
     const {tratarErros,tratarRotaNaoEncontrada}=await import('../src/middlewares/erros.middleware.ts');
     const {hashTokenCliente,entrarContaCliente,criarSessaoCliente}=await import('../src/services/conta-cliente.service.ts');
     const {limitarEscritaPublica}=await import('../src/middlewares/rate-limit.middleware.ts');
@@ -240,15 +286,18 @@ test('contas de clientes e checkout autenticado via HTTP', async t => {
     app.post('/teste-limite-publico',limitarEscritaPublica,(_req,res)=>res.json({ok:true}));
     // IPs distintos isolam os cenarios do limitador; so este servidor de teste confia no header.
     app.set('trust proxy',true);
+    app.use('/auth',authRoutes);
+    app.use('/',homeRoutes);
+    app.use('/fretes',fretesRoutes);
     app.use('/produtos',produtosRoutes);
     app.use('/dashboard',dashboardRoutes);app.use('/checkout',checkoutRoutes);app.use('/conta',contaClienteRoutes);app.use('/clientes',clientesRoutes);
     app.use('/pedidos',pedidosRoutes);app.use('/pagamentos',pagamentosRoutes);app.use('/solicitacoes',solicitacoesRoutes);app.use(tratarRotaNaoEncontrada);app.use(tratarErros);
     const server=app.listen(0,'127.0.0.1');await once(server,'listening');
     const base='http://127.0.0.1:'+server.address().port;
-    const tokenAdmin=gerarTokenAdmin({id:1,email:'admin-teste@example.com'});
+    let tokenAdmin;
     let requisicao=0;
-    async function request(rota,{body,cookie,admin=false,headers={}}={}){
-        const r=await fetch(base+rota,{method:body===undefined?'GET':'POST',headers:{
+    async function request(rota,{body,cookie,admin=false,headers={},method=body===undefined?'GET':'POST'}={}){
+        const r=await fetch(base+rota,{method,headers:{
             'Idempotency-Key':randomUUID(),'Content-Type':'application/json','X-Loja-Cliente':'1','X-Forwarded-For':'192.0.2.'+(++requisicao),
             ...(cookie?{Cookie:cookie}:{}),...(admin?{Authorization:'Bearer '+tokenAdmin}:{}),...headers
         },...(body===undefined?{}:{body:JSON.stringify(body)})});
@@ -259,9 +308,12 @@ test('contas de clientes e checkout autenticado via HTTP', async t => {
         for(const tamanho of [9,10]) { let soma=0;for(let i=0;i<tamanho;i++)soma+=Number(cpf[i])*(tamanho+1-i);const resto=soma%11;cpf+=resto<2?0:11-resto; }
         return cpf;
     }
-    const cadastro={nome:'Conta teste',cpf:'111.444.777-35',email:'conta@example.com',telefone:'11911112222',senha:'Senha-forte-teste-123'};
+    const cadastro={nome:'Conta teste',cpf:'111.444.777-35',email:'conta@example.com',telefone:'11911112222',senha:'Senha-forte-teste-123',ciencia:'sim',versaoAvisos:VERSAO_AVISOS_CADASTRO};
     const dados={nome:cadastro.nome,cpf:cadastro.cpf,telefone:cadastro.telefone,cep:'01001000',endereco:'Rua primeira',numero:'22',bairro:'Centro',cidade:'Sao Paulo',estado:'SP'};
     const post=(rota,body,cookie,extra={})=>request(rota,{body,cookie,...extra});
+    async function criarAdminTeste(email,senha) {
+        return prisma.admin.create({data:{nome:'Admin de teste',email,senhaHash:gerarHashSenha(senha)}});
+    }
     async function compra(p,alteracoes={}){
         const clienteEntrega={...dados,...alteracoes};
         const freteToken=assinarCotacaoFrete(freteTeste,[{produto:p,quantidade:1}],clienteEntrega.cep).token;
@@ -274,7 +326,173 @@ test('contas de clientes e checkout autenticado via HTTP', async t => {
     const envioMock=mock.method(emailRecuperacao,'enviar',async(email,token)=>{if(falharEmail)throw Error('Falha SMTP de teste');emails.push({email,token});});
     let cookie,clienteId,primeiroPedido;
     try {
+        const credencialAdmin={email:'admin-teste@example.com',senha:'Senha inicial de teste 1'};
+        await criarAdminTeste(credencialAdmin.email,credencialAdmin.senha);
+        const login=await post('/auth/login',credencialAdmin);
+        assert.equal(login.status,200);
+        tokenAdmin=login.body.token;
 
+        await t.test('painel guarda a sessão em cookie e encerra o acesso no servidor',async()=>{
+            const credencial={email:'admin-painel@example.com',senha:'Senha inicial painel teste'};
+            const adminPainel=await criarAdminTeste(credencial.email,credencial.senha);
+            const headers={'X-Loja-Admin':'1',Origin:base};
+            const externa={...headers,Origin:'https://origem-externa.example'};
+            const entrar=(cabecalhos=headers)=>post('/auth/sessao',credencial,undefined,{headers:cabecalhos});
+            assert.equal((await entrar({})).status,403);
+            assert.equal((await entrar(externa)).status,403);
+
+            const primeira=await entrar();
+            assert.equal(primeira.status,200);
+            assert.equal(primeira.body.token,undefined);
+            assert.equal(primeira.headers.get('cache-control'),'no-store');
+            const cookieEnviado=primeira.headers.get('set-cookie');
+            assert.match(cookieEnviado,/^loja_admin=/);
+            assert.match(cookieEnviado,/HttpOnly/);
+            assert.match(cookieEnviado,/SameSite=Strict/);
+            const token=primeira.cookie.slice('loja_admin='.length);
+            const chave=createHash('sha256').update(token).digest('hex');
+            const sessao=await prisma.sessaoAdmin.findUniqueOrThrow({where:{tokenHash:chave}});
+            assert.equal(sessao.adminId,adminPainel.id);
+            assert.equal((await request('/auth/me',{cookie:primeira.cookie,headers})).status,200);
+            assert.equal((await request('/pedidos',{cookie:primeira.cookie,headers})).status,200);
+            assert.equal((await request('/auth/me',{cookie:primeira.cookie})).status,401);
+            assert.equal((await request('/pedidos',{cookie:primeira.cookie,headers:externa})).status,403);
+
+            const cepInvalido={cep:'000',itens:[]};
+            const cotacaoPublica=await post('/fretes/cotacao',cepInvalido,primeira.cookie);
+            assert.equal(cotacaoPublica.status,400);
+            assert.ok(cotacaoPublica.headers.has('ratelimit-remaining'));
+            const cotacaoPainel=await post('/fretes/cotacao',cepInvalido,primeira.cookie,{headers});
+            assert.equal(cotacaoPainel.status,400);
+            assert.equal(cotacaoPainel.headers.has('ratelimit-remaining'),false);
+
+            const expirada=await entrar();
+            const tokenExpirado=expirada.cookie.slice('loja_admin='.length);
+            const chaveExpirada=createHash('sha256').update(tokenExpirado).digest('hex');
+            await prisma.sessaoAdmin.update({where:{tokenHash:chaveExpirada},data:{expiraEm:new Date(0)}});
+            assert.equal((await request('/auth/me',{cookie:expirada.cookie,headers})).status,401);
+
+            const outra=await entrar();
+            assert.notEqual(outra.cookie,primeira.cookie);
+            const ambienteAnterior=env.IS_PRODUCTION;
+            try {
+                env.IS_PRODUCTION=true;
+                const producao=await entrar();
+                assert.equal(producao.status,200);
+                assert.match(producao.headers.get('set-cookie'),/; Secure/);
+            } finally {
+                env.IS_PRODUCTION=ambienteAnterior;
+            }
+
+            const sair=cabecalhos=>request('/auth/sessao',{method:'DELETE',cookie:primeira.cookie,headers:cabecalhos});
+            assert.equal((await sair(externa)).status,403);
+            assert.equal((await request('/auth/me',{cookie:primeira.cookie,headers})).status,200);
+            const saida=await sair(headers);
+            assert.equal(saida.status,200);
+            assert.match(saida.headers.get('set-cookie'),/^loja_admin=;/);
+            assert.equal(await prisma.sessaoAdmin.count({where:{tokenHash:chave}}),0);
+            assert.equal((await request('/auth/me',{cookie:primeira.cookie,headers})).status,401);
+            assert.equal((await request('/auth/me',{cookie:outra.cookie,headers})).status,200);
+
+            const novaSenha='Senha alterada painel teste';
+            const troca=await request('/auth/senha',{
+                method:'PATCH',
+                cookie:outra.cookie,
+                headers,
+                body:{senhaAtual:credencial.senha,novaSenha,confirmacaoSenha:novaSenha}
+            });
+            assert.equal(troca.status,200);
+            assert.match(troca.headers.get('set-cookie'),/^loja_admin=;/);
+            assert.equal((await request('/auth/me',{cookie:outra.cookie,headers})).status,401);
+            assert.equal(await prisma.sessaoAdmin.count({where:{adminId:adminPainel.id}}),0);
+            assert.equal((await post('/auth/sessao',{...credencial,senha:novaSenha},undefined,{headers})).status,200);
+        });
+
+        await t.test('troca de senha do admin encerra sessões antigas e permite novo login',async subteste=>{
+            const credencial={email:'admin-sessoes@example.com',senha:'Senha inicial de teste 2'};
+            const adminConta=await criarAdminTeste(credencial.email,credencial.senha);
+            const primeiroLogin=await post('/auth/login',credencial);
+            assert.equal(primeiroLogin.status,200);
+            const agora=Date.now();
+            const relogio=subteste.mock.method(Date,'now',()=>agora+1000);
+            let segundoLogin;
+            try {
+                segundoLogin=await post('/auth/login',credencial);
+            } finally {
+                relogio.mock.restore();
+            }
+            assert.equal(segundoLogin.status,200);
+            assert.notEqual(primeiroLogin.body.token,segundoLogin.body.token);
+            const autorizacao=token=>({Authorization:'Bearer '+token});
+            const sessoes=[primeiroLogin,segundoLogin].map(resultado=>autorizacao(resultado.body.token));
+            for(const headers of sessoes) {
+                const sessao=await request('/auth/me',{headers});
+                assert.equal(sessao.status,200);
+                assert.deepEqual(sessao.body.admin,{id:adminConta.id,nome:adminConta.nome,email:adminConta.email});
+                assert.equal((await request('/pedidos',{headers})).status,200);
+            }
+
+            const publicado=await produto();
+            const interno=await produto();
+            await prisma.produto.update({where:{id:interno.id},data:{publicadoNaLoja:false}});
+            const fetchOriginal=globalThis.fetch;
+            const consultaTransportadora=subteste.mock.method(globalThis,'fetch',async (url,opcoes)=>{
+                if (String(url).startsWith(base+'/')) return fetchOriginal(url,opcoes);
+                assert.equal(url,'https://sandbox.melhorenvio.com.br/api/v2/me/shipment/calculate');
+                return Response.json([{
+                    id:1,name:'PAC',company:{name:'Correios'},custom_price:'18.75',custom_delivery_time:5
+                }]);
+            });
+            const cotar=(item,headers)=>post('/fretes/cotacao',{
+                cep:cliente.cep,itens:[{produtoId:item.id,quantidade:1}]
+            },undefined,{headers});
+            const cotacaoPublica=await cotar(publicado,{});
+            assert.equal(cotacaoPublica.status,200);
+            assert.ok(cotacaoPublica.headers.has('ratelimit-remaining'));
+            assert.equal((await cotar(interno,{})).status,400);
+            const cotacaoInterna=await cotar(interno,sessoes[0]);
+            assert.equal(cotacaoInterna.status,200);
+            assert.equal(cotacaoInterna.body.opcoes[0].valor,18.75);
+            assert.equal(cotacaoInterna.headers.has('ratelimit-remaining'),false);
+            const dadosPedido={
+                clienteId:cliente.id,
+                itens:[{produtoId:interno.id,quantidade:1}],
+                freteToken:cotacaoInterna.body.opcoes[0].token
+            };
+
+            const novaSenha='Senha atualizada de teste 3';
+            const alterarSenha=(headers,senhaAtual)=>request('/auth/senha',{
+                method:'PATCH',
+                headers,
+                body:{senhaAtual,novaSenha,confirmacaoSenha:novaSenha}
+            });
+            assert.equal((await alterarSenha(sessoes[0],'Senha incorreta')).status,400);
+            assert.equal((await request('/auth/me',{headers:sessoes[1]})).status,200);
+            const trocas=await Promise.all(sessoes.map(headers=>alterarSenha(headers,credencial.senha)));
+            assert.equal(trocas.filter(resultado=>resultado.status===200).length,1);
+            assert.ok(trocas.some(resultado=>[400,401].includes(resultado.status)));
+
+            for(const headers of sessoes) {
+                assert.equal((await request('/auth/me',{headers})).status,401);
+                assert.equal((await request('/pedidos',{headers})).status,401);
+                assert.equal((await cotar(interno,headers)).status,401);
+                assert.equal((await post('/pedidos',dadosPedido,undefined,{headers})).status,401);
+                const acaoPublica=await post('/teste-limite-publico',{},undefined,{headers});
+                assert.equal(acaoPublica.status,200);
+                assert.ok(acaoPublica.headers.has('ratelimit-remaining'));
+            }
+            assert.equal((await request('/auth/me',{admin:true})).status,200);
+            assert.equal((await post('/auth/login',credencial)).status,401);
+            const novoLogin=await post('/auth/login',{email:credencial.email,senha:novaSenha});
+            assert.equal(novoLogin.status,200);
+            const novaSessao=autorizacao(novoLogin.body.token);
+            assert.equal((await request('/pedidos',{headers:novaSessao})).status,200);
+            assert.equal((await cotar(interno,novaSessao)).status,200);
+            const pedidoInterno=await post('/pedidos',dadosPedido,undefined,{headers:novaSessao});
+            assert.equal(pedidoInterno.status,201);
+            assert.equal(pedidoInterno.body.total,28.75);
+            assert.equal(consultaTransportadora.mock.calls.filter(chamada=>String(chamada.arguments[0]).startsWith('https://')).length,3);
+        });
         await t.test('admin concilia pedidos do mesmo valor sem reutilizar a mesma transacao Pix',async()=>{
             const a=await fixture(), b=await fixture();
             const idPix=idPixTeste();
@@ -376,6 +594,28 @@ test('contas de clientes e checkout autenticado via HTTP', async t => {
             const semCategoria=await request('/produtos?categoria=sem_categoria&limite=50');assert.ok(semCategoria.body.dados.some(p=>p.id===a.body.id));
             assert.equal((await request('/produtos?categoria=comidas_doces')).body.total,1);
         });
+        await t.test('produtos internos ficam disponíveis apenas para o admin autenticado',async()=>{
+            const criado=await post('/produtos',{
+                nome:'Produto interno de teste',preco:49.9,estoque:2,publicadoNaLoja:false
+            },undefined,{admin:true});
+            assert.equal(criado.status,201);
+            const id=criado.body.id;
+            const rota='/produtos/'+id;
+
+            const catalogo=await request('/produtos?nome=Produto%20interno%20de%20teste');
+            assert.equal(catalogo.status,200);
+            assert.equal(catalogo.body.total,0);
+            assert.equal((await request(rota)).status,404);
+            assert.equal((await request('/produtos?publicadoNaLoja=false')).status,403);
+            assert.ok((await request('/produtos?publicadoNaLoja=false',{admin:true})).body.dados.some(produto=>produto.id===id));
+            const detalhe=await request(rota,{admin:true});
+            assert.equal(detalhe.status,200);
+            assert.equal(detalhe.headers.get('cache-control'),'no-store');
+
+            const publicado=await request(rota,{method:'PATCH',body:{publicadoNaLoja:true},admin:true});
+            assert.equal(publicado.status,200);
+            assert.equal((await request(rota)).status,200);
+        });
         await t.test('rotas administrativas e checkout exigem a autenticacao correta',async()=>{
             for(const rota of ['/clientes','/pedidos','/solicitacoes','/checkout']) {
                 assert.equal((await post(rota,{clienteId:cliente.id})).status,401);
@@ -392,21 +632,54 @@ test('contas de clientes e checkout autenticado via HTTP', async t => {
             const novo=await prisma.cliente.create({data:{nome:'Novidade Teste',telefone:'11900000000',endereco:'Rua'}});
             const atual=await request('/dashboard/novidades?'+query,{admin:true});assert.equal(atual.body.clientes.novos,1);assert.equal(atual.body.clientes.ultimoId,novo.id);assert.equal(atual.body.pedidos.novos,0);assert.deepEqual(Object.keys(atual.body.clientes).sort(),['novos','ultimoId']);
         });
-        await t.test('cadastro cria uma conta, cookie HttpOnly e nao retorna credenciais',async()=>{
-            const antes=await prisma.cliente.count();const r=await post('/conta/registrar',cadastro);
+        await t.test('cadastro exige os avisos atuais e registra a ciência junto da nova conta',async()=>{
+            const config=await request('/configuracao-publica');
+            assert.equal(config.body.cadastro.versaoAvisos,VERSAO_AVISOS_CADASTRO);
+            assert.equal(config.headers.get('cache-control'),'no-store');
+            const antes=await prisma.cliente.count();
+
+            for(const dados of [
+                {...cadastro,ciencia:undefined},
+                {...cadastro,ciencia:'nao'},
+                {...cadastro,versaoAvisos:'versao-anterior'}
+            ]) {
+                const invalido=await post('/conta/registrar',dados);
+                assert.equal(invalido.status,400);
+                assert.ok(invalido.body.campos.ciencia);
+                assert.equal(invalido.headers.get('ratelimit-remaining'),null);
+                assert.equal(invalido.cookie,undefined);
+            }
+            assert.equal(await prisma.cliente.count(),antes);
+
+            const inicioCadastro=Date.now();
+            const r=await post('/conta/registrar',cadastro);
             assert.equal(r.status,201);cookie=r.cookie;assert.ok(cookie);
             assert.match(r.headers.get('set-cookie'),/HttpOnly/);assert.match(r.headers.get('set-cookie'),/SameSite=Lax/);
             const me=await request('/conta/me',{cookie});assert.equal(me.status,200);clienteId=me.body.cliente.id;
             assert.equal(me.body.cliente.cpf,'11144477735');assert.equal(me.body.emailLogin,cadastro.email);assert.equal(me.body.senhaHash,undefined);assert.equal(me.body.cliente.conta,undefined);
             assert.equal(await prisma.cliente.count(),antes+1);
+            const conta=await prisma.contaCliente.findUniqueOrThrow({where:{clienteId}});
+            assert.equal(conta.cienciaAvisosVersao,VERSAO_AVISOS_CADASTRO);
+            assert.ok(conta.cienciaAvisosEm.getTime()>=inicioCadastro && conta.cienciaAvisosEm.getTime()<=Date.now());
             const sessao=await prisma.sessaoCliente.findFirstOrThrow({where:{clienteId}});
             assert.notEqual(sessao.tokenHash,cookie.split('=')[1]);
+        });
+        await t.test('uma conta antiga continua entrando com o registro de ciência vazio',async()=>{
+            const credenciais={email:'cadastro-antigo@example.com',senha:'Senha antiga de teste'};
+            const antigo=await prisma.contaCliente.create({data:{
+                email:credenciais.email,senhaHash:gerarHashSenha(credenciais.senha),
+                cliente:{create:{nome:'Cliente antigo',telefone:'11945454545',email:credenciais.email,endereco:''}}
+            }});
+            assert.equal((await post('/conta/entrar',credenciais)).status,200);
+            const depois=await prisma.contaCliente.findUniqueOrThrow({where:{clienteId:antigo.clienteId}});
+            assert.equal(depois.cienciaAvisosVersao,null);
+            assert.equal(depois.cienciaAvisosEm,null);
         });
         await t.test('erros de campos nao consomem tentativas de cadastro ou ativacao',async()=>{
             const headers={'X-Forwarded-For':'198.51.100.40'},antes=await prisma.cliente.count();
             for(let i=0;i<env.PUBLIC_WRITE_MAX_REQUISICOES+2;i++) {
                 const r=await post('/conta/registrar',{nome:'Teste',cpf:'111',telefone:'11',email:'invalido',senha:'curta'},undefined,{headers});
-                assert.equal(r.status,400);assert.deepEqual(Object.keys(r.body.campos).sort(),['cpf','email','nome','senha','telefone']);
+                assert.equal(r.status,400);assert.deepEqual(Object.keys(r.body.campos).sort(),['ciencia','cpf','email','nome','senha','telefone']);
                 assert.equal(r.headers.get('ratelimit-remaining'),null);
                 const a=await post('/conta/redefinir-senha',{token:'a'.repeat(64),senha:'curta'},undefined,{headers});
                 assert.equal(a.status,400);assert.ok(a.body.campos.senha);

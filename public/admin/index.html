@@ -43,8 +43,8 @@
                     <button class="nav-button" type="button" data-view="clientes"><span>Clientes</span><span class="nav-novidades" data-novidades="clientes" hidden></span></button>
                     <button class="nav-button" type="button" data-view="pedidos"><span>Pedidos</span><span class="nav-novidades" data-novidades="pedidos" hidden></span></button>
                     <button class="nav-button" type="button" data-view="pagamentos"><span>Pagamentos</span><span class="nav-novidades" data-novidades="pagamentos" hidden></span></button>
-                    <button class="nav-button" type="button" data-view="solicitacoes"><span>Solicitacoes</span><span class="nav-novidades" data-novidades="solicitacoes" hidden></span></button>
-                    <button class="nav-button" type="button" data-view="seguranca">Seguranca</button>
+                    <button class="nav-button" type="button" data-view="solicitacoes"><span>Solicitações</span><span class="nav-novidades" data-novidades="solicitacoes" hidden></span></button>
+                    <button class="nav-button" type="button" data-view="seguranca">Segurança</button>
                 </nav>
 
                 <button id="logout-button" class="ghost-button" type="button">Sair</button>
@@ -53,16 +53,14 @@
             <section class="content">
                 <header class="topbar">
                     <div>
-                        <p class="eyebrow">Sessao</p>
                         <h2 id="view-title">Dashboard</h2>
                     </div>
                     <button id="refresh-button" type="button">Atualizar</button>
                 </header>
 
                 <section id="dashboard-view" class="view-section">
-                    <p class="dashboard-intro">Comece pela fila de pedidos. Use os cartoes para abrir cada tipo de pendencia.</p>
-                    <div id="stats-grid" class="stats-grid"></div>
                     <div id="dashboard-alerts" class="dashboard-grid"></div>
+                    <div id="stats-grid" class="stats-grid"></div>
                 </section>
 
                 <section id="produtos-view" class="view-section hidden">
@@ -375,8 +373,7 @@
                             <p id="pedido-lista-resumo" class="lista-resumo"></p>
                             <p class="pedido-espera-ajuda">O prazo do Pix manual é de 24 horas. Depois disso, confira o extrato antes de cancelar o pedido e liberar o estoque. O cancelamento é manual.</p>
 
-                            <p class="table-scroll-hint">Deslize a tabela para os lados para ver todas as colunas.</p>
-                            <div class="table-shell" tabindex="0" role="region" aria-label="Tabela com rolagem horizontal">
+                            <div class="table-shell pedidos-table-shell" tabindex="0" role="region" aria-label="Lista de pedidos">
                                 <table class="pedidos-table">
                                     <colgroup>
                                         <col class="col-id">
@@ -393,9 +390,9 @@
                                             <th>Cliente</th>
                                             <th>Total</th>
                                             <th>Status</th>
-                                            <th>Proxima acao</th>
+                                            <th>Próxima ação</th>
                                             <th>Criado em</th>
-                                            <th>Acoes</th>
+                                            <th>Ações</th>
                                         </tr>
                                     </thead>
                                     <tbody id="pedidos-tbody"></tbody>

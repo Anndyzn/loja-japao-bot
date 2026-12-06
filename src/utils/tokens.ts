@@ -1,13 +1,13 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { env } from "../config/env.js";
 
-export type PayloadTokenAdmin = {
+type PayloadTokenAdmin = {
     adminId: number;
-    email: string;
+    versaoSessao: string;
     exp: number;
 };
 
-const DURACAO_TOKEN_SEGUNDOS = 60 * 60 * 8;
+export const DURACAO_SESSAO_ADMIN_SEGUNDOS = 60 * 60 * 8;
 
 function obterSegredoToken() {
     return env.AUTH_TOKEN_SECRET;
@@ -23,6 +23,14 @@ function assinar(payloadCodificado: string) {
         .digest("base64url");
 }
 
+function obterVersaoSessao(senhaHash: string) {
+    // A versão muda com a senha sem incluir o hash armazenado no token.
+    return createHmac("sha256", obterSegredoToken())
+        .update("sessao-admin:")
+        .update(senhaHash)
+        .digest("base64url");
+}
+
 function assinaturasConferem(assinaturaRecebida: string, assinaturaEsperada: string) {
     const recebida = Buffer.from(assinaturaRecebida);
     const esperada = Buffer.from(assinaturaEsperada);
@@ -34,11 +42,11 @@ function assinaturasConferem(assinaturaRecebida: string, assinaturaEsperada: str
     return timingSafeEqual(recebida, esperada);
 }
 
-export function gerarTokenAdmin(admin: { id: number; email: string }) {
+export function gerarTokenAdmin(admin: { id: number; senhaHash: string }) {
     const payload: PayloadTokenAdmin = {
         adminId: admin.id,
-        email: admin.email,
-        exp: Math.floor(Date.now() / 1000) + DURACAO_TOKEN_SEGUNDOS
+        versaoSessao: obterVersaoSessao(admin.senhaHash),
+        exp: Math.floor(Date.now() / 1000) + DURACAO_SESSAO_ADMIN_SEGUNDOS
     };
 
     const payloadCodificado = codificarBase64Url(JSON.stringify(payload));
@@ -48,9 +56,9 @@ export function gerarTokenAdmin(admin: { id: number; email: string }) {
 }
 
 export function validarTokenAdmin(token: string) {
-    const [payloadCodificado, assinaturaRecebida] = token.split(".");
+    const [payloadCodificado, assinaturaRecebida, extra] = token.split(".");
 
-    if (!payloadCodificado || !assinaturaRecebida) {
+    if (!payloadCodificado || !assinaturaRecebida || extra !== undefined) {
         return undefined;
     }
 
@@ -68,9 +76,15 @@ export function validarTokenAdmin(token: string) {
         return undefined;
     }
 
-    if (payload.exp < Math.floor(Date.now() / 1000)) {
+    if (!payload || !Number.isSafeInteger(payload.adminId) || payload.adminId <= 0 ||
+        typeof payload.versaoSessao !== "string" || !Number.isSafeInteger(payload.exp) ||
+        payload.exp <= Math.floor(Date.now() / 1000)) {
         return undefined;
     }
 
     return payload;
+}
+
+export function versaoSessaoAdminConfere(payload: PayloadTokenAdmin, senhaHash: string) {
+    return assinaturasConferem(payload.versaoSessao, obterVersaoSessao(senhaHash));
 }

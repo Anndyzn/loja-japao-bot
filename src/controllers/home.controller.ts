@@ -6,5 +6,6 @@ export function mostrarHomeApi(req: Request, res: Response) {
 }
 
 export function mostrarConfiguracaoPublica(req: Request, res: Response) {
+    res.setHeader("Cache-Control", "no-store");
     return res.json(obterConfiguracaoPublica());
 }

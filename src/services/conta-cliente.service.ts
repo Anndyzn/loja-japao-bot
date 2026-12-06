@@ -1,5 +1,6 @@
 import { normalizarCpf, validarCpf } from "../utils/cpf.js";
 import { createHash, randomBytes } from "node:crypto";
+import { VERSAO_AVISOS_CADASTRO } from "../config/avisos-cadastro.js";
 import { prisma } from "../lib/prisma.js";
 import { gerarHashSenha, senhaConfere } from "../utils/senhas.js";
 import { normalizarTelefoneCliente, telefonePertenceAOutroCliente } from "../utils/telefone-cliente.js";
@@ -29,7 +30,15 @@ export function validarSenhaCliente(senha: unknown): asserts senha is string {
 }
 function duplicado(erro: unknown) { return typeof erro === "object" && erro !== null && "code" in erro && erro.code === "P2002"; }
 
-type DadosCadastro = { nome?: unknown; email?: unknown; telefone?: unknown; senha?: unknown; cpf?: unknown };
+type DadosCadastro = {
+    nome?: unknown;
+    email?: unknown;
+    telefone?: unknown;
+    senha?: unknown;
+    cpf?: unknown;
+    ciencia?: unknown;
+    versaoAvisos?: unknown;
+};
 export function validarCadastroConta(dados: DadosCadastro): asserts dados is { nome: string; email: string; telefone: string; senha: string; cpf: string } {
     const campos: Record<string, string> = {};
     if (typeof dados.nome !== "string" || dados.nome.trim().split(/\s+/).length < 2 || dados.nome.length > 120) campos.nome = "Informe seu nome e sobrenome (ate 120 caracteres).";
@@ -38,6 +47,11 @@ export function validarCadastroConta(dados: DadosCadastro): asserts dados is { n
     const erroCpf = validarCpf(dados.cpf, true);
     if (erroCpf) campos.cpf = erroCpf;
     if (!senhaNovaValida(dados.senha)) campos.senha = mensagemSenha;
+    if (dados.ciencia !== "sim") {
+        campos.ciencia = "Confirme a leitura dos avisos antes de criar sua conta.";
+    } else if (dados.versaoAvisos !== VERSAO_AVISOS_CADASTRO) {
+        campos.ciencia = "Recarregue a página e confira a versão atual dos avisos.";
+    }
     if (Object.keys(campos).length) throw new ErroConta("Confira os campos destacados.", 400, campos);
 }
 
@@ -54,7 +68,11 @@ export async function registrarContaCliente(dados: DadosCadastro) {
             if (await tx.cliente.findUnique({ where: { cpf }, select: { id: true } })) throw conflitoCpf();
             if (await tx.contaCliente.findUnique({ where: { email }, select: { clienteId: true } })) throw conflitoEmail();
             const conta = await tx.contaCliente.create({ data: {
-                email, senhaHash, cliente: { create: { nome, telefone, email, cpf, endereco: "" } }
+                email,
+                senhaHash,
+                cienciaAvisosVersao: VERSAO_AVISOS_CADASTRO,
+                cienciaAvisosEm: new Date(),
+                cliente: { create: { nome, telefone, email, cpf, endereco: "" } }
             } });
             return { clienteId: conta.clienteId, senhaHash };
         });

@@ -69,9 +69,11 @@ function formatarProduto(produto: ProdutoBanco): ProdutoResposta {
 }
 
 export async function obterProdutosFiltrados(filtros: FiltrosProdutos) {
+    const publicado = filtros.publicadoNaLoja ?? null;
     const produtos = await prisma.$queryRaw<ProdutoBanco[]>`
         SELECT "id", "nome", "categoria", "descricao", "preco", "estoque", "imagemUrl", "publicadoNaLoja", "tipoEnvio", "pesoKg", "alturaCm", "larguraCm", "comprimentoCm"
         FROM "Produto"
+        WHERE (${publicado}::boolean IS NULL OR "publicadoNaLoja" = ${publicado}::boolean)
         ORDER BY "id" ASC
     `;
 
@@ -87,12 +89,6 @@ export async function obterProdutosFiltrados(filtros: FiltrosProdutos) {
 
     if (filtros.estoqueBaixo === true) {
         produtosFiltrados = produtosFiltrados.filter((produto) => produto.estoque <= 5);
-    }
-
-    if (filtros.publicadoNaLoja !== undefined) {
-        produtosFiltrados = produtosFiltrados.filter((produto) => {
-            return produto.publicadoNaLoja === filtros.publicadoNaLoja;
-        });
     }
 
     if (filtros.tipoEnvio !== undefined) {

@@ -40,7 +40,7 @@ export function validarCamposConta(dados, modo) {
     }
     if (modo !== "ativar" && (typeof dados.email !== "string" || dados.email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(dados.email.trim()))) erros.email = "Informe um e-mail válido, como nome@exemplo.com.";
     if (modo === "recuperar") return erros;
-    if (!dados.senha) erros.senha = modo === "entrar" ? "Informe sua senha." : "Crie uma senha de 10 a 128 caracteres.";
+    if (!dados.senha) erros.senha = modo === "entrar" ? "Informe sua senha." : "Crie uma senha de 8 a 128 caracteres.";
     else if (modo !== "entrar" && !senhaNovaValida(dados.senha)) erros.senha = "Use de 8 a 128 caracteres, com uma letra maiúscula, um número e um símbolo.";
     else if (dados.senha.length > 128) erros.senha = "Senha longa demais (máximo de 128 caracteres).";
     if (modo !== "entrar") {

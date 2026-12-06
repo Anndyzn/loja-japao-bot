@@ -4,6 +4,7 @@ const loginView = document.querySelector("#login-view");
 const appView = document.querySelector("#app-view");
 let appNome = "HK Nippon store";
 const loginForm = document.querySelector("#login-form");
+const loginSubmit = loginForm.querySelector('button[type="submit"]');
 const loginEmail = document.querySelector("#login-email");
 const loginSenha = document.querySelector("#login-senha");
 const loginFeedback = document.querySelector("#login-feedback");
@@ -163,8 +164,8 @@ const viewTitles = {
     clientes: "Clientes",
     pedidos: "Pedidos",
     pagamentos: "Pagamentos",
-    solicitacoes: "Solicitacoes",
-    seguranca: "Seguranca"
+    solicitacoes: "Solicitações",
+    seguranca: "Segurança"
 };
 
 const viewSections = {
@@ -179,7 +180,6 @@ const viewSections = {
 
 const statusSolicitacoes = ["recebida", "em_analise", "cotada", "aprovada", "recusada", "cancelada"];
 
-let token = localStorage.getItem("adminToken");
 let activeView = "dashboard";
 let adminLogado = null;
 let clienteCepAtual = "";
@@ -1068,15 +1068,15 @@ function criarLinhaVazia(colunas, mensagem) {
 }
 
 async function apiFetch(caminho, opcoes = {}) {
-    const usarToken = token && caminho !== "/auth/login";
     const headers = {
+        "X-Loja-Admin": "1",
         ...(opcoes.body ? { "Content-Type": "application/json" } : {}),
-        ...(usarToken ? { Authorization: `Bearer ${token}` } : {}),
         ...opcoes.headers
     };
 
     const resposta = await fetch(caminho, {
         ...opcoes,
+        credentials: "same-origin",
         headers
     });
 
@@ -1088,7 +1088,7 @@ async function apiFetch(caminho, opcoes = {}) {
         erro.status = resposta.status;
         erro.dados = conteudo;
 
-        if (resposta.status === 401 && caminho !== "/auth/login") {
+        if (resposta.status === 401 && adminLogado && caminho !== "/auth/sessao") {
             erro.sessaoEncerrada = true;
             mostrarLogin();
             setFeedback(loginFeedback, "Sessao expirada. Faca login novamente.", "error");
@@ -1102,9 +1102,7 @@ async function apiFetch(caminho, opcoes = {}) {
 
 function mostrarLogin() {
     novidadesAdmin.parar();
-    token = null;
     adminLogado = null;
-    localStorage.removeItem("adminToken");
     senhaForm.reset();
     setFeedback(senhaFeedback, "");
     atualizarAdminLogadoInfo();
@@ -1191,13 +1189,15 @@ async function carregarSeguranca() {
 }
 
 async function iniciarAdmin() {
-    if (!token) {
-        mostrarLogin();
-        return;
+    try {
+        localStorage.removeItem("adminToken");
+    } catch {
+        // A sessão agora é mantida pelo navegador via cookie.
     }
 
+    loginSubmit.disabled = true;
     try {
-        setFeedback(loginFeedback, "Validando sessao...");
+        setFeedback(loginFeedback, "Validando sessão...");
         const resultado = await apiFetch("/auth/me");
         adminLogado = resultado.admin;
         setFeedback(loginFeedback, "");
@@ -1205,8 +1205,10 @@ async function iniciarAdmin() {
     } catch (erro) {
         if (!erro.sessaoEncerrada) {
             mostrarLogin();
-            setFeedback(loginFeedback, erro.message, "error");
+            setFeedback(loginFeedback, erro.status === 401 ? "" : erro.message, erro.status === 401 ? "" : "error");
         }
+    } finally {
+        loginSubmit.disabled = false;
     }
 }
 
@@ -1651,7 +1653,7 @@ function renderizarPaineisDashboardPadrao(resumo) {
         "Pedidos para atender",
         pedidosComAcao,
         criarLinhaPedidoAcaoDashboard,
-        "Nenhum pedido aguardando acao."
+        "Nenhum pedido aguardando ação."
     );
     fila.classList.add("dashboard-main-panel");
     const abrirFila = criarBotao("Ver fila completa");
@@ -4369,10 +4371,12 @@ async function atualizarStatusSolicitacao(solicitacaoId, status) {
 
 loginForm.addEventListener("submit", async (evento) => {
     evento.preventDefault();
+    if (loginSubmit.disabled) return;
+    loginSubmit.disabled = true;
     setFeedback(loginFeedback, "");
 
     try {
-        const resultado = await apiFetch("/auth/login", {
+        const resultado = await apiFetch("/auth/sessao", {
             method: "POST",
             body: JSON.stringify({
                 email: loginEmail.value,
@@ -4380,12 +4384,13 @@ loginForm.addEventListener("submit", async (evento) => {
             })
         });
 
-        token = resultado.token;
         adminLogado = resultado.admin;
-        localStorage.setItem("adminToken", token);
+        loginForm.reset();
         await mostrarApp();
     } catch (erro) {
         setFeedback(loginFeedback, formatarErroLogin(erro), "error");
+    } finally {
+        loginSubmit.disabled = false;
     }
 });
 
@@ -5135,11 +5140,22 @@ for (const botao of navButtons) {
 }
 
 refreshButton.addEventListener("click", carregarView);
-logoutButton.addEventListener("click", mostrarLogin);
+logoutButton.addEventListener("click", async () => {
+    logoutButton.disabled = true;
+    try {
+        await apiFetch("/auth/sessao", { method: "DELETE" });
+        mostrarLogin();
+        setFeedback(loginFeedback, "");
+    } catch (erro) {
+        setFeedback(appFeedback, erro.message, "error");
+    } finally {
+        logoutButton.disabled = false;
+    }
+});
 
 let atualizandoTelaAdmin = false;
 async function atualizarTelaAdminEmSegundoPlano() {
-    if (!token || atualizandoTelaAdmin || document.visibilityState !== "visible" ||
+    if (!adminLogado || atualizandoTelaAdmin || document.visibilityState !== "visible" ||
         document.querySelector("dialog[open]") ||
         document.activeElement?.matches("input, select, textarea")) return;
     if (!["dashboard", "pedidos", "pagamentos"].includes(activeView)) return;

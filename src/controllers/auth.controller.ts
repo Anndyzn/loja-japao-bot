@@ -1,13 +1,19 @@
-import type { Request, Response } from "express";
-import { alterarSenhaAdmin as alterarSenhaAdminService, loginAdmin, obterAdminPorId } from "../services/auth.service.js";
+import type { CookieOptions, Request, Response } from "express";
+import { env } from "../config/env.js";
+import { COOKIE_ADMIN, tokenCookieAdmin } from "../middlewares/auth.middleware.js";
+import type { AdminAutenticado } from "../services/auth.service.js";
+import { alterarSenhaAdmin as alterarSenhaAdminService, loginAdmin, removerSessaoAdmin } from "../services/auth.service.js";
 import { obterResumoConfiguracaoSistema } from "../services/configuracao.service.js";
 import { limparFalhasLogin, registrarFalhaLogin, verificarBloqueioLogin } from "../services/login-rate-limit.service.js";
-import type { PayloadTokenAdmin } from "../utils/tokens.js";
 
 type ResultadoBloqueio = ReturnType<typeof verificarBloqueioLogin>;
 
-function obterPayloadAdmin(res: Response) {
-    return res.locals.adminPayload as PayloadTokenAdmin | undefined;
+function opcoesCookieAdmin(): CookieOptions {
+    return { httpOnly: true, secure: env.IS_PRODUCTION, sameSite: "strict", path: "/" };
+}
+
+function obterAdminAutenticado(res: Response) {
+    return res.locals.adminAutenticado as AdminAutenticado | undefined;
 }
 
 function obterChaveTentativasLogin(req: Request, email: string) {
@@ -29,8 +35,8 @@ function responderBloqueioLogin(res: Response, bloqueio: ResultadoBloqueio) {
     });
 }
 
-export async function autenticarAdmin(req: Request, res: Response) {
-    const { email, senha } = req.body;
+async function autenticar(req: Request, res: Response, peloPainel: boolean) {
+    const { email, senha } = req.body ?? {};
 
     if (typeof email !== "string" || email.trim() === "") {
         return res.status(400).json({
@@ -53,7 +59,7 @@ export async function autenticarAdmin(req: Request, res: Response) {
         return respostaBloqueio;
     }
 
-    const resultado = await loginAdmin(emailNormalizado, senha);
+    const resultado = await loginAdmin(emailNormalizado, senha, peloPainel);
 
     if (!resultado) {
         const bloqueioAposFalha = registrarFalhaLogin(chaveTentativas);
@@ -70,23 +76,40 @@ export async function autenticarAdmin(req: Request, res: Response) {
 
     limparFalhasLogin(chaveTentativas);
 
-    return res.json(resultado);
-}
-
-export async function obterSessaoAdmin(req: Request, res: Response) {
-    const payload = obterPayloadAdmin(res);
-
-    if (!payload) {
-        return res.status(401).json({
-            mensagem: "Token de admin invalido ou expirado"
-        });
+    if (peloPainel) {
+        if (!("expiraEm" in resultado) || !resultado.expiraEm) {
+            throw new Error("A sessão do painel foi criada sem data de expiração");
+        }
+        res.cookie(COOKIE_ADMIN, resultado.token, { ...opcoesCookieAdmin(), expires: resultado.expiraEm });
+        return res.json({ admin: resultado.admin });
     }
 
-    const admin = await obterAdminPorId(payload.adminId);
+    return res.json({ token: resultado.token, admin: resultado.admin });
+}
+
+export function autenticarAdmin(req: Request, res: Response) {
+    return autenticar(req, res, false);
+}
+
+export function iniciarSessaoPainel(req: Request, res: Response) {
+    return autenticar(req, res, true);
+}
+
+export async function encerrarSessaoPainel(req: Request, res: Response) {
+    const token = tokenCookieAdmin(req);
+    if (token) {
+        await removerSessaoAdmin(token);
+    }
+    res.clearCookie(COOKIE_ADMIN, opcoesCookieAdmin());
+    return res.json({ mensagem: "Sessão encerrada." });
+}
+
+export function obterSessaoAdmin(req: Request, res: Response) {
+    const admin = obterAdminAutenticado(res);
 
     if (!admin) {
-        return res.status(404).json({
-            mensagem: "Admin nao encontrado"
+        return res.status(401).json({
+            mensagem: "Token de admin invalido ou expirado"
         });
     }
 
@@ -122,15 +145,15 @@ export async function alterarSenhaAdmin(req: Request, res: Response) {
         });
     }
 
-    const payload = obterPayloadAdmin(res);
+    const admin = obterAdminAutenticado(res);
 
-    if (!payload) {
+    if (!admin) {
         return res.status(401).json({
             mensagem: "Token de admin invalido ou expirado"
         });
     }
 
-    const resultado = await alterarSenhaAdminService(payload.adminId, senhaAtual, novaSenha);
+    const resultado = await alterarSenhaAdminService(admin.id, senhaAtual, novaSenha);
 
     if (!resultado.sucesso) {
         return res.status(resultado.mensagemErro === "Admin nao encontrado" ? 404 : 400).json({
@@ -138,6 +161,9 @@ export async function alterarSenhaAdmin(req: Request, res: Response) {
         });
     }
 
+    if (tokenCookieAdmin(req)) {
+        res.clearCookie(COOKIE_ADMIN, opcoesCookieAdmin());
+    }
     return res.json({
         mensagem: "Senha atualizada com sucesso",
         admin: resultado.admin

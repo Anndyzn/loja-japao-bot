@@ -161,7 +161,9 @@ export function listarCategoriasProdutos(_req: Request, res: Response) {
 }
 
 export async function listarProdutos(req: Request, res: Response) {
+    res.setHeader("Cache-Control", "no-store");
     const { categoria, nome, estoqueBaixo, publicadoNaLoja, medidasIncompletas, tipoEnvio, pagina, limite } = req.query;
+    const adminAutenticado = Boolean(res.locals.adminAutenticado);
 
     if (categoria !== undefined && (typeof categoria !== "string" || (categoria !== "sem_categoria" && validarCategoriaProduto(categoria)))) {
         return res.status(400).json({ mensagem: "Filtro de categoria inválido" });
@@ -185,6 +187,10 @@ export async function listarProdutos(req: Request, res: Response) {
         });
     }
 
+    if (!adminAutenticado && publicadoNaLoja === "false") {
+        return res.status(403).json({ mensagem: "Produtos internos são exclusivos do painel admin." });
+    }
+
     if (medidasIncompletas !== undefined && medidasIncompletas !== "true" && medidasIncompletas !== "false") {
         return res.status(400).json({ mensagem: "Filtro medidasIncompletas deve ser true ou false" });
     }
@@ -200,7 +206,7 @@ export async function listarProdutos(req: Request, res: Response) {
         nome: typeof nome === "string" && nome.trim() !== "" ? nome.trim() : undefined,
         estoqueBaixo: estoqueBaixo === "true",
         medidasIncompletas: medidasIncompletas === "true",
-        publicadoNaLoja: publicadoNaLoja === undefined ? undefined : publicadoNaLoja === "true",
+        publicadoNaLoja: adminAutenticado && publicadoNaLoja === undefined ? undefined : publicadoNaLoja !== "false",
         tipoEnvio: tipoEnvio === "nacional" || tipoEnvio === "internacional_direto" ? tipoEnvio : undefined
     });
 
@@ -216,6 +222,7 @@ export async function listarProdutos(req: Request, res: Response) {
 }
 
 export async function buscarProdutoPorId(req: Request, res: Response) {
+    res.setHeader("Cache-Control", "no-store");
     const id = Number(req.params.id);
 
     if (idEhInvalido(id)) {
@@ -226,7 +233,7 @@ export async function buscarProdutoPorId(req: Request, res: Response) {
 
     const produto = await obterProdutoPorId(id);
 
-    if (!produto) {
+    if (!produto || (!produto.publicadoNaLoja && !res.locals.adminAutenticado)) {
         return res.status(404).json({
             mensagem: "Produto não encontrado"
         });

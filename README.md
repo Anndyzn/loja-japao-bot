@@ -37,10 +37,13 @@ ADMIN_EMAIL="seu-email-admin"
 ADMIN_PASSWORD="sua-senha-forte"
 ```
 
-Esses dados sao usados pelo `npm run db:seed` para criar o admin inicial.
+O comando `npm run db:seed` cria o admin inicial. Se o e-mail ja existir,
+a conta e a senha cadastradas sao preservadas. Em desenvolvimento, o
+comando inclui produtos e clientes de demonstracao.
 
-Em producao, o `db:seed` nao aceita criar admin com senha padrao. Configure
-`ADMIN_EMAIL` e `ADMIN_PASSWORD` fortes antes de executar seed no servidor.
+Com `NODE_ENV=production`, o comando cria somente o admin inicial e exige
+`ADMIN_EMAIL` e uma `ADMIN_PASSWORD` de pelo menos 10 caracteres, diferente
+das senhas de exemplo. A hospedagem pode fornecer as variaveis pelo painel.
 
 As variaveis principais sao:
 
@@ -291,14 +294,19 @@ restauracao de um backup em banco separado antes de abrir a loja.
 ADMIN_PASSWORD configura o admin inicial no seed; mudar esse valor nao altera
 a senha de um admin que ja existe. Use a tela Seguranca para trocar essa senha.
 
-Depois de configurar o banco no servidor, aplique as migrations e inicie a API:
+No servidor, use Node.js 24 e instale as dependencias do lockfile. O TypeScript
+e o Prisma CLI precisam estar disponiveis durante o build e as migrations.
+Execute na raiz do projeto:
 
 ```bash
-npm.cmd run db:deploy
-npm.cmd run db:generate
-npm.cmd run build
-npm.cmd start
+npm ci --include=dev
+npm run build:deploy
+npm run db:deploy
 ```
+
+Na primeira instalacao, rode `npm run db:seed` com as credenciais do admin
+inicial. No servico de hospedagem, use `npm start` para iniciar a API e
+`/health` para verificar a conexao com o banco.
 
 Para uma publicacao real, tambem garanta HTTPS, backup do banco e persistencia
 para a pasta configurada em `UPLOADS_DIR`, porque as fotos dos produtos ficam
@@ -337,6 +345,28 @@ parametros da URL, status, tempo de resposta e `requestId` no terminal.
 Use este checklist para saber se o projeto ja esta pronto para uma primeira
 versao online:
 
+### Prévia da loja no Render
+
+O [Blueprint](render.yaml) configura um Web Service, um PostgreSQL 16 e
+1 GB de disco para as fotos. Os recursos ficam na mesma região, Virgínia.
+O banco usa a rede interna e os deploys do serviço são iniciados manualmente.
+
+No workspace Hobby, crie o Blueprint usando este repositório e a branch com
+`render.yaml`. Revise a estimativa de custo no painel antes de aplicar. Preencha
+os campos pedidos no formulário com os dados do admin, contato, Gmail, Pix e
+Melhor Envio de produção. Use a senha de app do Gmail já usada no SMTP.
+O Render preenche a conexão do banco e gera os segredos iniciais. A origem
+HTTPS da prévia vem da URL do serviço.
+
+Após criar os recursos, desative o Auto Sync nas configurações do Blueprint
+para revisar também as mudanças de infraestrutura antes de aplicá-las.
+
+Abra a raiz da URL do Render para receber o pedido de autenticação do
+navegador. Use o usuário `previa` e a senha `LOJA_PREVIA_SENHA` da aba
+Environment. Depois, entre em `/admin` com `ADMIN_EMAIL` e `ADMIN_PASSWORD`
+do serviço ou teste a loja em `/loja`. A rota `/health` continua disponível
+para a checagem do Render. Use contas e pedidos de teste nesta etapa.
+
 ### Privacidade e informacoes ao consumidor
 
 - As paginas `/loja/privacidade` e `/loja/atendimento` mostram uso dos dados,
@@ -369,8 +399,9 @@ versao online:
 - Garantir que `UPLOADS_DIR` seja uma pasta persistente para fotos dos produtos.
 - Configurar `PIX_CHAVE` e `PIX_RECEBEDOR` para o checkout Pix.
 - Rodar `npm run verificar:deploy`.
-- Rodar `npm run check` e `npm run build`.
+- Rodar `npm run check` e `npm run build:deploy`.
 - Aplicar migrations com `npm run db:deploy`.
+- Na primeira instalacao, rodar `npm run db:seed` para criar o admin.
 - Confirmar `/health` retornando banco `ok`.
 - Testar login admin.
 - Fazer um pedido completo pela loja publica.
@@ -401,6 +432,7 @@ bloquear o primeiro deploy.
 ```txt
 npm run dev          inicia a API em modo desenvolvimento
 npm run build        compila o TypeScript para a pasta dist
+npm run build:deploy gera o Prisma Client, compila e verifica os arquivos do deploy
 npm start            inicia a API compilada em dist/src/server.js
 npm run check        valida o TypeScript sem gerar arquivos
 npm run gerar:segredo gera um AUTH_TOKEN_SECRET forte
@@ -411,7 +443,7 @@ npm run db:down      derruba o PostgreSQL
 npm run db:migrate   aplica migrations do Prisma
 npm run db:deploy    aplica migrations existentes em producao
 npm run db:generate  gera o Prisma Client
-npm run db:seed      cadastra dados iniciais
+npm run db:seed      cria o admin inicial e, em desenvolvimento, dados de demonstracao
 npm run db:studio    abre o Prisma Studio
 ```
 
@@ -465,7 +497,7 @@ menor.
 
 ### Autenticacao Admin
 
-Fazer login como admin:
+Fazer login como admin por um cliente de API:
 
 ```http
 POST /auth/login
@@ -485,13 +517,19 @@ A resposta retorna um `token`. Use esse token nas rotas administrativas:
 Authorization: Bearer SEU_TOKEN_AQUI
 ```
 
+O painel usa `POST /auth/sessao` com `X-Loja-Admin: 1` e recebe um cookie
+`HttpOnly`, `SameSite=Strict` e `Secure` em produção. A sessão dura oito horas.
+O botão **Sair** chama `DELETE /auth/sessao` e encerra essa sessão no servidor.
+Ao atualizar outra máquina, rode `npm run db:generate` e `npm run db:deploy`
+antes de iniciar a API. Depois, entre novamente no painel com sua senha atual.
+
 Depois de muitas tentativas incorretas, o login retorna `429` com
 `tentarNovamenteEm`. O painel admin mostra esse horario para orientar a nova
 tentativa.
 
 Validar token/sessao atual:
 
-Requer token admin.
+Requer sessão do painel ou token admin.
 
 ```http
 GET /auth/me
@@ -505,7 +543,9 @@ O checkout pede os dados de entrega e preenche os dados salvos da conta autentic
 
 Alterar senha do admin:
 
-Requer token admin. A nova senha deve ter pelo menos 10 caracteres.
+Requer sessão do painel ou token admin. A nova senha deve ter pelo menos 10 caracteres.
+Depois da troca, entre com a nova senha em todos os navegadores. A API invalida
+as sessões anteriores assim que a senha é atualizada.
 
 ```http
 PATCH /auth/senha
@@ -527,6 +567,9 @@ Listar produtos:
 ```http
 GET /produtos
 ```
+
+Sem sessão de admin, a lista e a consulta por ID retornam apenas produtos
+publicados. Com sessão de admin, também é possível consultar os produtos internos.
 
 Filtros opcionais:
 
@@ -948,7 +991,10 @@ Editar o e-mail de contato do cliente no admin nao altera o e-mail de login de
 uma conta ja criada. Nesta versao nao ha tela para alterar o e-mail de login.
 
 Rotas de conta:
-- POST /conta/registrar: nome (nome completo), cpf, telefone, email, senha.
+- POST /conta/registrar recebe nome completo, CPF, telefone, e-mail, senha,
+  `ciencia: "sim"` e `versaoAvisos` da resposta de `GET /configuracao-publica`.
+  O servidor grava a versão e a data da confirmação junto da nova conta. Os
+  cadastros feitos antes desta migration ficam com esses campos vazios.
 - POST /conta/entrar: email, senha.
 - GET /conta/recuperacao-disponivel: indica apenas se o envio esta configurado.
 - POST /conta/recuperar-senha: email; resposta 202 sem revelar a conta ou o token.
@@ -1306,7 +1352,7 @@ ser cotados ate completar esses campos.
 ### Fluxo e teste manual
 
 1. Adicione produtos ao carrinho e preencha o endereco de entrega.
-2. Na etapa Pagamento, clique em Calcular frete e escolha um servico.
+2. Na etapa Entrega, confira o endereço, clique em Calcular frete e escolha um serviço. Confira o total antes de avançar para Pagamento.
 3. Confira subtotal dos produtos, frete e total antes de finalizar.
 4. O pedido fica pendente; o valor do Pix inclui o frete.
 5. Confira o mesmo resumo nos detalhes do admin e no acompanhamento publico.

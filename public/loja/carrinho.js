@@ -6,10 +6,8 @@ import { criarQuadroPagamento } from "./pagamento.js";
 
 void aplicarConfiguracaoPublica("Carrinho").then(config => {
     if (config.pagamento?.mercadoPagoTeste) {
-        const opcao = document.querySelector('[name="metodo"] option');
-        opcao.textContent = "Mercado Pago (teste): Pix ou cartao";
-        opcao.value = "mercado_pago";
-        document.querySelector("#pagamento-orientacao").textContent = "Ao finalizar, abra o Mercado Pago para testar o pagamento. Nao use dinheiro ou cartao real.";
+        document.querySelector("#metodo-pagamento").textContent = "Mercado Pago · ambiente de teste";
+        document.querySelector("#pagamento-orientacao").textContent = "Após criar o pedido, abra o Mercado Pago para testar com cartão de teste.";
     }
 });
 
@@ -40,22 +38,25 @@ const cartItems = document.querySelector("#cart-items");
 const cartTotal = document.querySelector("#cart-total");
 const checkoutTotal = document.querySelector("#checkout-total");
 const paymentTotal = document.querySelector("#payment-total");
+const paymentEntrega = document.querySelector("#payment-entrega");
 const calcularFreteButton = document.querySelector("#calcular-frete");
 const freteSelect = document.querySelector("#frete-opcoes");
 const freteFeedback = document.querySelector("#frete-feedback");
 let freteOpcoes = [];
 let freteConsulta = 0;
 let freteSubtotal;
+let freteErro = "";
 let enviandoPedido = false;
 function obterFreteSelecionado() { return freteOpcoes.find(f => f.token === freteSelect.value); }
 function invalidarFrete() {
     freteConsulta++;
     freteOpcoes = [];
     freteSubtotal = undefined;
+    freteErro = "";
     freteSelect.replaceChildren(new Option("Calcule o frete", ""));
     freteSelect.disabled = true;
     calcularFreteButton.disabled = false;
-    freteFeedback.textContent = "Calcule o frete apos informar o CEP.";
+    freteFeedback.textContent = "Calcule o frete para ver as opções.";
     atualizarTotais();
 }
 const clearCartButton = document.querySelector("#clear-cart");
@@ -75,30 +76,52 @@ let enderecoAlternativo = {};
 let enderecoPrincipal = {};
 const destinoEntrega = document.querySelector("#endereco-entrega");
 const avisoEndereco = document.querySelector("#endereco-entrega-aviso");
+const camposEntrega = document.querySelector("#checkout-endereco-campos");
+const resumoEndereco = document.querySelector("#checkout-endereco-resumo");
 let destinoAnterior = "principal";
+
+function lerEnderecoEntrega() {
+    return Object.fromEntries(camposEnderecoConta.map(campo => [campo, checkoutForm.elements[campo].value.trim()]));
+}
+
+function atualizarResumoEndereco() {
+    const dados = lerEnderecoEntrega();
+    const completo = enderecoCompleto(dados);
+    resumoEndereco.hidden = !completo;
+    resumoEndereco.textContent = completo
+        ? [dados.endereco + ", " + dados.numero, dados.complemento, dados.bairro, dados.cidade + " / " + dados.estado, "CEP " + dados.cep].filter(Boolean).join(" · ")
+        : "";
+}
+
 function configurarDestinoEntrega() {
     destinoEntrega.value = "principal";
     enderecoPrincipal = { ...contaClienteAtual.cliente };
-    avisoEndereco.textContent = enderecoCompleto(contaClienteAtual?.cliente)
-        ? "Seu endereço principal está preenchido. Se alterar aqui, ele será atualizado ao concluir a compra."
-        : "Preencha seu endereço principal. Ele será salvo ao concluir a compra. Você também pode salvá-lo em Minha conta.";
+    const completo = enderecoCompleto(enderecoPrincipal);
+    camposEntrega.open = !completo;
+    avisoEndereco.textContent = completo ? "" : "Preencha o endereço. Ele será salvo ao concluir a compra.";
+    atualizarResumoEndereco();
 }
+camposEntrega.addEventListener("input", atualizarResumoEndereco);
+camposEntrega.addEventListener("change", atualizarResumoEndereco);
 destinoEntrega.addEventListener("change", () => {
     if (!contaClienteAtual) return;
-    if (destinoAnterior === "outro") enderecoAlternativo = Object.fromEntries(camposEnderecoConta.map(campo => [campo, checkoutForm.elements[campo].value]));
-    if (destinoAnterior === "principal") enderecoPrincipal = Object.fromEntries(camposEnderecoConta.map(campo => [campo, checkoutForm.elements[campo].value]));
+    if (destinoAnterior === "outro") enderecoAlternativo = lerEnderecoEntrega();
+    if (destinoAnterior === "principal") enderecoPrincipal = lerEnderecoEntrega();
     const outro = destinoEntrega.value === "outro";
     const origem = outro ? enderecoAlternativo : enderecoPrincipal;
     for (const campo of camposEnderecoConta) checkoutForm.elements[campo].value = origem[campo] ?? "";
     buscaEndereco.sincronizar(); invalidarFrete();
-    avisoEndereco.textContent = outro ? "Este endereço será usado somente neste pedido. Seu endereço principal será mantido." : "Seu endereço principal será usado nesta entrega. Alterações aqui serão salvas ao concluir a compra.";
+    const completo = enderecoCompleto(origem);
+    camposEntrega.open = outro || !completo;
+    avisoEndereco.textContent = outro ? "Este endereço vale apenas para este pedido." :
+        completo ? "" : "Preencha o endereço. Ele será salvo ao concluir a compra.";
+    atualizarResumoEndereco();
     destinoAnterior = destinoEntrega.value;
 });
 
 const CHAVE_CARRINHO = "lojaJapaoCarrinho";
 const ORDEM_ETAPAS = ["resumo", "entrega", "pagamento", "acompanhamento"];
 
-let produtos = [];
 let carrinho = carregarCarrinho();
 let pedidoCriado = undefined;
 let etapaAtual = "resumo";
@@ -175,7 +198,7 @@ function calcularTotal() {
     }, 0);
 }
 
-function sincronizarCarrinhoComProdutos() {
+function sincronizarCarrinhoComProdutos(produtos) {
     let mudou = false;
 
     for (const [produtoId, item] of carrinho) {
@@ -213,8 +236,11 @@ function definirEtapa(etapa) {
 
     stepTabs.forEach((tab) => {
         const target = tab.dataset.stepTarget;
-        tab.classList.toggle("active", target === etapa);
-        tab.disabled = target === "acompanhamento" && !pedidoCriado;
+        const atual = target === etapa;
+        tab.classList.toggle("active", atual);
+        if (atual) tab.setAttribute("aria-current", "step");
+        else tab.removeAttribute("aria-current");
+        tab.disabled = pedidoCriado ? target !== "acompanhamento" : target === "acompanhamento";
     });
 }
 
@@ -249,25 +275,49 @@ function validarEntrega() {
     }
 
     definirEtapa("entrega");
+    camposEntrega.open = true;
     setTimeout(() => campoInvalido.reportValidity());
 
     return false;
 }
 
+function validarFrete() {
+    const frete = obterFreteSelecionado();
+    if (frete && frete.expiraEm > Date.now()) {
+        return true;
+    }
+
+    definirEtapa("entrega");
+    if (frete) invalidarFrete();
+    freteFeedback.textContent = frete ? "A cotação venceu. Calcule o frete novamente." :
+        freteErro || (freteOpcoes.length ? "Selecione uma opção de entrega para continuar." : "Calcule e escolha o frete para continuar.");
+    if (!calcularFreteButton.disabled) {
+        setTimeout(() => (freteSelect.disabled ? calcularFreteButton : freteSelect).focus());
+    }
+    return false;
+}
+
 function podeIrParaEtapa(etapa) {
+    if (etapa === "acompanhamento") {
+        return Boolean(pedidoCriado);
+    }
     if (etapaIndice(etapa) >= etapaIndice("entrega") && !validarCarrinho()) {
         return false;
     }
 
-    if (etapaIndice(etapa) >= etapaIndice("pagamento") && !validarEntrega()) {
-        return false;
-    }
-
-    if (etapa === "acompanhamento" && !pedidoCriado) {
+    if (etapa === "pagamento" && (!validarEntrega() || !validarFrete())) {
         return false;
     }
 
     return true;
+}
+
+function navegarEtapa(etapa) {
+    if (podeIrParaEtapa(etapa)) {
+        definirEtapa(etapa);
+        document.querySelector('[data-step="' + etapa + '"] h2')?.focus();
+        setFeedback("");
+    }
 }
 
 function atualizarTotais() {
@@ -277,7 +327,10 @@ function atualizarTotais() {
     document.querySelector("#frete-subtotal").textContent = formatarMoeda(subtotal);
     document.querySelector("#frete-valor").textContent = frete ? formatarMoeda(frete.valor) : "A calcular";
     checkoutTotal.textContent = frete ? formatarMoeda(subtotal + frete.valor) : formatarMoeda(subtotal) + " + frete";
-    paymentTotal.textContent = frete ? formatarMoeda(subtotal + frete.valor) : "Selecione a entrega";
+    const total = frete ? formatarMoeda(subtotal + frete.valor) : "Selecione a entrega";
+    document.querySelector("#frete-total").textContent = total;
+    paymentTotal.textContent = total;
+    paymentEntrega.textContent = frete ? frete.transportadora + " / " + frete.servico + " · frete " + formatarMoeda(frete.valor) : "";
 }
 
 function alterarQuantidade(produtoId, novaQuantidade) {
@@ -390,9 +443,15 @@ function renderizarPedidoCriado(pedido) {
 }
 
 async function carregarProdutos() {
-    const resposta = await apiFetch("/produtos?limite=50&publicadoNaLoja=true");
-    produtos = resposta.dados ?? resposta;
-    sincronizarCarrinhoComProdutos();
+    const itens = await Promise.all(Array.from(carrinho.keys(), async id => {
+        try {
+            return await apiFetch("/produtos/" + encodeURIComponent(id));
+        } catch (erro) {
+            if (erro.status === 404) return null;
+            throw erro;
+        }
+    }));
+    sincronizarCarrinhoComProdutos(itens.filter(Boolean));
     renderizarCarrinho();
 }
 
@@ -401,7 +460,7 @@ calcularFreteButton.addEventListener("click", async () => {
     invalidarFrete();
     const consulta = freteConsulta;
     calcularFreteButton.disabled = true;
-    freteFeedback.textContent = "Consultando opcoes de entrega...";
+    freteFeedback.textContent = "Consultando opções de entrega…";
     try {
         const resposta = await apiFetch("/fretes/cotacao", {method:"POST",body:JSON.stringify({cep:cepInput.value,itens:Array.from(carrinho.values()).map(i=>({produtoId:i.produto.id,quantidade:i.quantidade}))})});
         if (consulta !== freteConsulta) return;
@@ -409,10 +468,13 @@ calcularFreteButton.addEventListener("click", async () => {
         freteSubtotal = resposta.subtotalProdutos;
         freteSelect.replaceChildren(new Option("Selecione a entrega", ""), ...freteOpcoes.map(f=>new Option(f.transportadora + " / " + f.servico + " - " + formatarMoeda(f.valor) + " - " + f.prazoDias + " dias uteis apos postagem" + (f.ambiente === "sandbox" ? " (SIMULACAO)" : ""), f.token)));
         freteSelect.disabled = false;
-        freteFeedback.textContent = "Escolha a entrega. Cotacao valida por 15 minutos.";
+        freteFeedback.textContent = "Escolha uma opção. O prazo começa após a postagem.";
         atualizarTotais();
     } catch (erro) {
-        if (consulta === freteConsulta) freteFeedback.textContent = erro.message;
+        if (consulta === freteConsulta) {
+            freteErro = erro.message;
+            freteFeedback.textContent = freteErro;
+        }
     } finally {
         if (consulta === freteConsulta) calcularFreteButton.disabled = false;
     }
@@ -428,6 +490,7 @@ function concluirPedidoCheckout(pedido) {
     checkoutForm.reset();
     renderizarPedidoCriado(pedido);
     definirEtapa("acompanhamento");
+    setTimeout(() => orderNumber.focus());
     setFeedback(`Pedido ${pedido.id} ${pedido.reutilizado ? "recuperado" : "criado"}. ${pedido.status === "pendente" ? "Aguardando pagamento. Confira as instrucoes abaixo." : "Confira o status atualizado no acompanhamento."}` +
         (!carrinhoSalvo ? " Anote o numero do pedido: o navegador nao conseguiu atualizar o carrinho. Nao refaca a compra." : ""), "success");
     if (carrinhoSalvo) tentativaCheckout.concluir();
@@ -443,23 +506,11 @@ async function finalizarPedido(evento) {
     try {
         const existente = await tentativaCheckout.recuperar();
         if (existente) { concluirPedidoCheckout(existente); return; }
-        if (!validarCarrinho() || !validarEntrega()) {
-            return;
-        }
-
-        const metodo = checkoutForm.elements.metodo;
-
-        if (!metodo.checkValidity()) {
-            definirEtapa("pagamento");
-            setTimeout(() => metodo.reportValidity());
+        if (!validarCarrinho() || !validarEntrega() || !validarFrete()) {
             return;
         }
 
         const frete = obterFreteSelecionado();
-        if (!frete || frete.expiraEm <= Date.now()) {
-            definirEtapa("pagamento");
-            setFeedback("Calcule e selecione um frete valido antes de finalizar.", "error"); return;
-        }
         const itensPedido = Array.from(carrinho.values()).map(i=>({produtoId:i.produto.id,quantidade:i.quantidade}));
         const formData = new FormData(checkoutForm);
         const telefonePedido = obterTexto(formData, "telefone");
@@ -497,32 +548,15 @@ async function finalizarPedido(evento) {
 }
 
 stepTabs.forEach((tab) => {
-    tab.addEventListener("click", () => {
-        const etapa = tab.dataset.stepTarget;
-
-        if (podeIrParaEtapa(etapa)) {
-            definirEtapa(etapa);
-            setFeedback("");
-        }
-    });
+    tab.addEventListener("click", () => navegarEtapa(tab.dataset.stepTarget));
 });
 
 document.querySelectorAll("[data-next-step]").forEach((button) => {
-    button.addEventListener("click", () => {
-        const etapa = button.dataset.nextStep;
-
-        if (podeIrParaEtapa(etapa)) {
-            definirEtapa(etapa);
-            setFeedback("");
-        }
-    });
+    button.addEventListener("click", () => navegarEtapa(button.dataset.nextStep));
 });
 
 document.querySelectorAll("[data-previous-step]").forEach((button) => {
-    button.addEventListener("click", () => {
-        definirEtapa(button.dataset.previousStep);
-        setFeedback("");
-    });
+    button.addEventListener("click", () => navegarEtapa(button.dataset.previousStep));
 });
 
 clearCartButton.addEventListener("click", () => {
@@ -532,7 +566,13 @@ clearCartButton.addEventListener("click", () => {
     setFeedback("Carrinho limpo.");
 });
 
-checkoutForm.addEventListener("submit", finalizarPedido);
+checkoutForm.addEventListener("submit", (evento) => {
+    if (etapaAtual === "pagamento") {
+        void finalizarPedido(evento);
+    } else {
+        evento.preventDefault();
+    }
+});
 
 try {
     await carregarContaCheckout();

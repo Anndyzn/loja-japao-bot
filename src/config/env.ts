@@ -146,6 +146,7 @@ export const env = {
     PORT: obterPorta(),
     APP_NOME: obterTextoOpcional("APP_NOME", "HK Nippon store"),
     LOJA_CONTATO_EMAIL: obterEmailContato(producao),
+    LOJA_PREVIA_SENHA: process.env.LOJA_PREVIA_SENHA ?? "",
     LOJA_HERO_ETIQUETA: obterTextoOpcional("LOJA_HERO_ETIQUETA", "Importados do Japao"),
     LOJA_HERO_TITULO: obterTextoOpcional("LOJA_HERO_TITULO", "Doces, presentes e achadinhos japoneses"),
     LOJA_HERO_DESCRICAO: obterTextoOpcional("LOJA_HERO_DESCRICAO", "Produtos selecionados para montar seu pedido com calma e finalizar em uma tela separada."),

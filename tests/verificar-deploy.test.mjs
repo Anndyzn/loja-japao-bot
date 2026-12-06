@@ -13,6 +13,7 @@ const base = {
     AUTH_TOKEN_SECRET: 'segredo-exclusivo-deste-teste-isolado-123456789',
     ADMIN_EMAIL: 'admin@loja.test', ADMIN_PASSWORD: 'senha-exclusiva-nao-expor-123',
     PIX_CHAVE: 'pix@loja.test', PIX_RECEBEDOR: 'Loja Teste',
+    LOJA_CONTATO_EMAIL: 'atendimento@loja.test',
     FRETE_CEP_ORIGEM: '01001000', MELHOR_ENVIO_AMBIENTE: 'production',
     MELHOR_ENVIO_TOKEN: 'token-de-frete-nao-expor', MELHOR_ENVIO_CONTATO: 'frete@loja.test',
     APP_URL_PUBLICA: 'https://loja.test', SMTP_HOST: 'smtp.loja.test', SMTP_PORT: '587',

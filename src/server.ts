@@ -8,6 +8,7 @@ import { prisma } from "./lib/prisma.js";
 import { registrarLogRequisicao } from "./middlewares/log-requisicao.middleware.js";
 import { aplicarRequestId } from "./middlewares/requisicao.middleware.js";
 import { aplicarHeadersSeguranca } from "./middlewares/seguranca.middleware.js";
+import { exigirSenhaPrevia } from "./middlewares/previa.middleware.js";
 import { authRoutes } from "./routes/auth.routes.js";
 import { clientesRoutes } from "./routes/clientes.routes.js";
 import { dashboardRoutes } from "./routes/dashboard.routes.js";
@@ -40,6 +41,9 @@ if (env.LOG_REQUESTS) {
     app.use(registrarLogRequisicao);
 }
 app.use(aplicarHeadersSeguranca);
+if (env.LOJA_PREVIA_SENHA) {
+    app.use(exigirSenhaPrevia(env.LOJA_PREVIA_SENHA));
+}
 app.use(express.json({
     limit: "8mb"
 }));

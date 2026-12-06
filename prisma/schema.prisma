@@ -205,6 +205,17 @@ model Admin {
   senhaHash    String
   criadoEm     DateTime @default(now())
   atualizadoEm DateTime @updatedAt
+  sessoes      SessaoAdmin[]
+}
+
+model SessaoAdmin {
+  tokenHash String @id @db.VarChar(64)
+  adminId   Int
+  admin     Admin @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  expiraEm  DateTime
+
+  @@index([adminId])
+  @@index([expiraEm])
 }
 
 model ContaCliente {
@@ -214,6 +225,8 @@ model ContaCliente {
   senhaHash String?
   conviteHash String? @unique
   conviteExpiraEm DateTime?
+  cienciaAvisosVersao String? @db.VarChar(32)
+  cienciaAvisosEm DateTime?
   sessoes SessaoCliente[]
   criadoEm DateTime @default(now())
 }

@@ -9,6 +9,7 @@ const contaAcompanhamento = await exigirContaNaPagina("acompanhamento").catch(er
 });
 
 const trackingForm = document.querySelector("#tracking-form");
+const trackingBusca = document.querySelector("#tracking-busca");
 const pedidoIdInput = document.querySelector("#pedido-id");
 const trackingResult = document.querySelector("#tracking-result");
 const trackingFeedback = document.querySelector("#tracking-feedback");
@@ -198,10 +199,6 @@ function criarProximaOrientacao(pedido) {
     const descricao = document.createElement("p");
     if (pedido.status === "cancelado") {
         descricao.textContent = "Este pedido foi cancelado. Se precisar de ajuda, fale com a loja.";
-    } else if (pedido.status === "enviado") {
-        descricao.textContent = pedido.rastreio?.codigo
-            ? "Seu pedido foi enviado. Use o codigo de rastreio abaixo para acompanhar a entrega."
-            : "Seu pedido foi enviado. O codigo de rastreio ainda nao foi informado; consulte novamente mais tarde.";
     } else if (pedido.status === "pago") {
         descricao.textContent = "Pagamento confirmado. A loja esta preparando o envio; o rastreio aparecera aqui quando for informado.";
     } else if (pedido.mercadoPago?.revisao) {
@@ -287,7 +284,7 @@ function renderizarPedido(pedido) {
 
     const titulo = document.createElement("div");
     const numero = document.createElement("p"); numero.className = "eyebrow"; numero.textContent = "Pedido #" + pedido.pedidoId;
-    const mensagem = document.createElement("h2"); mensagem.textContent = pedido.mensagem;
+    const mensagem = document.createElement("h2"); mensagem.textContent = pedido.mensagem; mensagem.tabIndex = -1;
     const meta = document.createElement("p"); meta.className = "tracking-meta";
     meta.textContent = "Criado em " + formatarData(pedido.criadoEm) + " · " + pedido.cliente.nome;
     titulo.append(numero, mensagem, meta);
@@ -369,6 +366,7 @@ function renderizarPedido(pedido) {
     }
 
 
+    let painelProximo = null;
     if (pedido.status === "enviado") {
         const envio = document.createElement("article");
         envio.className = "tracking-card tracking-shipment";
@@ -378,21 +376,23 @@ function renderizarPedido(pedido) {
         const codigo = document.createElement("p");
         codigo.className = "tracking-code";
         const orientacao = document.createElement("p");
-        if (pedido.rastreio) {
-            transportadora.textContent = "Transportadora: " + pedido.rastreio.transportadora;
+        if (pedido.rastreio?.codigo) {
+            transportadora.textContent = pedido.rastreio.transportadora;
             codigo.textContent = pedido.rastreio.codigo;
             orientacao.textContent = "Use este código no site da transportadora para consultar a entrega.";
             const linkRastreio = criarLinkRastreio(pedido.rastreio);
-            envio.append(tituloEnvio, transportadora, codigo, orientacao);
+            envio.append(tituloEnvio, transportadora, codigo);
 
             if (linkRastreio) {
                 envio.append(linkRastreio);
+            } else {
+                envio.append(orientacao);
             }
         } else {
             orientacao.textContent = "O código de rastreio ainda não foi informado. Consulte novamente mais tarde.";
-            envio.append(tituloEnvio, transportadora, codigo, orientacao);
+            envio.append(tituloEnvio, orientacao);
         }
-        detalhes.prepend(envio);
+        painelProximo = envio;
     }
 
     if (Array.isArray(pedido.historico) && pedido.historico.length > 0) {
@@ -413,7 +413,12 @@ function renderizarPedido(pedido) {
         detalhes.append(historico);
     }
 
-    trackingResult.append(resumo, status, criarProximaOrientacao(pedido), detalhes, criarAtendimentoPedido(pedido));
+    if (painelProximo) {
+        trackingResult.append(resumo, painelProximo, status);
+    } else {
+        trackingResult.append(resumo, status, criarProximaOrientacao(pedido));
+    }
+    trackingResult.append(detalhes, criarAtendimentoPedido(pedido));
 }
 
 async function buscarPedido(pedidoId) {
@@ -431,9 +436,14 @@ async function buscarPedido(pedidoId) {
         }
         if (consulta !== consultaAcompanhamento) return;
         renderizarPedido(pedido);
-        setFeedback("Pedido encontrado.", "success");
+        const focoNaBusca = trackingBusca.contains(document.activeElement);
+        trackingBusca.open = false;
+        trackingBusca.querySelector("summary").textContent = "Buscar outro pedido";
+        if (focoNaBusca) trackingResult.querySelector("h2")?.focus();
+        setFeedback("");
     } catch (erro) {
         if (consulta === consultaAcompanhamento) {
+            trackingBusca.open = true;
             setFeedback(erro.message, "error");
             if (erro.status === 401) location.assign(urlLoginPara("acompanhamento", "pedido=" + pedidoId));
         }
@@ -460,7 +470,7 @@ trackingForm.addEventListener("submit", async (evento) => {
 
 const pedidoUrl = new URLSearchParams(window.location.search).get("pedido");
 if (contaAcompanhamento) {
-    trackingForm.classList.remove("hidden");
+    trackingBusca.classList.remove("hidden");
 }
 if (contaAcompanhamento && pedidoUrl !== null) {
     pedidoIdInput.value = pedidoUrl;

@@ -1,6 +1,5 @@
 import type { Request, RequestHandler } from "express";
 import { env } from "../config/env.js";
-import { validarTokenAdmin } from "../utils/tokens.js";
 
 type RegistroRateLimit = {
     inicioJanela: number;
@@ -14,22 +13,6 @@ const JANELA_ACOMPANHAMENTO_PUBLICO_MS = env.PUBLIC_TRACKING_JANELA_MINUTOS * 60
 
 function obterAgora() {
     return Date.now();
-}
-
-function obterTokenAdmin(req: Request) {
-    const authorization = req.headers.authorization;
-
-    if (!authorization || !authorization.startsWith("Bearer ")) {
-        return undefined;
-    }
-
-    return authorization.replace("Bearer ", "").trim();
-}
-
-function possuiTokenAdminValido(req: Request) {
-    const token = obterTokenAdmin(req);
-
-    return token ? validarTokenAdmin(token) !== undefined : false;
 }
 
 function obterChaveRateLimit(req: Request) {
@@ -51,7 +34,7 @@ function criarLimitadorPorIp(opcoes: {
     mensagem: string;
 }): RequestHandler {
     return (req, res, next) => {
-        if (possuiTokenAdminValido(req)) {
+        if (res.locals.adminAutenticado) {
             return next();
         }
 

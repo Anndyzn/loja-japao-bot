@@ -25,15 +25,17 @@
                 <h1>Acompanhe seu pedido</h1>
             </div>
 
-            <p class="tracking-intro">Confira o pagamento e cada etapa da entrega. <a href="/loja/conta#meus-pedidos">Ver meus pedidos</a></p>
-            <form id="tracking-form" class="tracking-form hidden">
-                <label>
-                    Numero do pedido
-                    <input id="pedido-id" name="pedidoId" type="number" min="1" step="1" required>
-                </label>
-
-                <button type="submit">Buscar pedido</button>
-            </form>
+            <p class="tracking-intro"><a href="/loja/conta#meus-pedidos">Ver meus pedidos</a></p>
+            <details id="tracking-busca" class="tracking-search hidden" open>
+                <summary>Buscar pelo número do pedido</summary>
+                <form id="tracking-form" class="tracking-form">
+                    <label>
+                        Número do pedido
+                        <input id="pedido-id" name="pedidoId" type="number" min="1" step="1" required>
+                    </label>
+                    <button type="submit">Buscar pedido</button>
+                </form>
+            </details>
 
             <section id="tracking-result" class="tracking-result hidden"></section>
             <p id="tracking-feedback" class="feedback" role="status"></p>

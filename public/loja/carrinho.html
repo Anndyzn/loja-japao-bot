@@ -27,8 +27,8 @@
                 <strong id="checkout-total">R$ 0,00</strong>
             </div>
 
-            <div class="checkout-tabs" role="tablist" aria-label="Etapas do pedido">
-                <button class="step-tab active" type="button" data-step-target="resumo">
+            <nav class="checkout-tabs" aria-label="Etapas do pedido">
+                <button class="step-tab active" type="button" data-step-target="resumo" aria-current="step">
                     <span class="step-number">1</span>
                     <span>Resumo</span>
                 </button>
@@ -44,16 +44,16 @@
                     <span class="step-number">4</span>
                     <span>Pedido criado</span>
                 </button>
-            </div>
+            </nav>
 
-            <aside class="ultimo-pedido">
+            <aside class="checkout-conta">
                 <p id="checkout-conta-aviso">Conferindo sua conta...</p>
                 <a id="checkout-conta-link" class="ghost-link" href="/loja/conta?voltar=carrinho">Minha conta / Entrar</a>
             </aside>
-            <form id="checkout-form" class="checkout-flow">
+            <form id="checkout-form" class="checkout-flow" novalidate>
                 <section class="checkout-step active" data-step="resumo">
                     <div class="step-heading">
-                        <h2>Resumo</h2>
+                        <h2 tabindex="-1">Resumo</h2>
                         <button id="clear-cart" class="ghost-button" type="button">Limpar</button>
                     </div>
 
@@ -72,7 +72,7 @@
 
                 <section class="checkout-step" data-step="entrega">
                     <div class="step-heading">
-                        <h2>Entrega</h2>
+                            <h2 tabindex="-1">Entrega</h2>
                     </div>
 
                     <div class="tracking-card escolha-endereco">
@@ -81,76 +81,91 @@
                             <option value="principal">Entregar no meu endereço</option>
                             <option value="outro">Entregar em outro endereço</option>
                         </select>
+                        <p id="checkout-endereco-resumo" class="checkout-endereco-resumo" hidden></p>
                         <p id="endereco-entrega-aviso" role="status"></p>
-                        <a href="/loja/conta#endereco" class="ghost-link">Gerenciar meu endereço</a>
                     </div>
-                    <div class="form-grid">
-                        <label>
-                            Nome completo
-                            <input name="nome" type="text" autocomplete="name" required>
-                        </label>
-
-                        <label>
-                            Telefone
-                            <input name="telefone" type="tel" autocomplete="tel" required>
-                        </label>
-
-                        <label>
-                            Email
-                            <input name="email" type="email" autocomplete="email">
-                        </label>
-
-                        <label>CPF
-                            <input name="cpf" type="text" inputmode="numeric" autocomplete="off" maxlength="14" pattern="[0-9]{11}|[0-9]{3}\.[0-9]{3}\.[0-9]{3}-[0-9]{2}" placeholder="000.000.000-00" title="Informe o CPF com 11 digitos, com ou sem pontos e traco" required aria-describedby="cpf-ajuda">
-                            <small id="cpf-ajuda">CPF do titular da conta. Para corrigir um CPF ja cadastrado, fale com o atendimento.</small>
-                        </label>
-
-                        <div class="address-grid">
+                    <details id="checkout-endereco-campos" class="checkout-disclosure" open>
+                        <summary>Dados de entrega</summary>
+                        <div class="form-grid">
                             <label>
-                                CEP
-                                <input name="cep" type="text" inputmode="numeric" maxlength="9" pattern="[0-9]{5}-?[0-9]{3}" title="Informe um CEP com 8 dígitos" autocomplete="postal-code" aria-describedby="cep-feedback" required>
-                                <span id="cep-feedback" class="feedback" role="status">Digite o CEP para buscar o endereço.</span>
+                                Nome completo
+                                <input name="nome" type="text" autocomplete="name" required>
                             </label>
 
                             <label>
-                                Numero
-                                <input name="numero" type="text" autocomplete="address-line2" required>
+                                Telefone
+                                <input name="telefone" type="tel" autocomplete="tel" required>
+                            </label>
+
+                            <label>
+                                E-mail
+                                <input name="email" type="email" autocomplete="email">
+                            </label>
+
+                            <label>CPF
+                                <input name="cpf" type="text" inputmode="numeric" autocomplete="off" maxlength="14" pattern="[0-9]{11}|[0-9]{3}\.[0-9]{3}\.[0-9]{3}-[0-9]{2}" placeholder="000.000.000-00" title="Informe o CPF com 11 digitos, com ou sem pontos e traco" required aria-describedby="cpf-ajuda">
+                                <small id="cpf-ajuda">CPF do titular da conta. Para corrigir um CPF ja cadastrado, fale com o atendimento.</small>
+                            </label>
+
+                            <div class="address-grid">
+                                <label>
+                                    CEP
+                                    <input name="cep" type="text" inputmode="numeric" maxlength="9" pattern="[0-9]{5}-?[0-9]{3}" title="Informe um CEP com 8 dígitos" autocomplete="postal-code" aria-describedby="cep-feedback" required>
+                                    <span id="cep-feedback" class="feedback" role="status">Digite o CEP para buscar o endereço.</span>
+                                </label>
+
+                                <label>
+                                    Número
+                                    <input name="numero" type="text" autocomplete="address-line2" required>
+                                </label>
+                            </div>
+
+                            <label>
+                                Rua / endereço
+                                <input name="endereco" type="text" autocomplete="street-address" required>
+                            </label>
+
+                            <label>
+                                Complemento
+                                <input name="complemento" type="text" autocomplete="address-line3">
+                            </label>
+
+                            <div class="address-grid">
+                                <label>
+                                    Bairro
+                                    <input name="bairro" type="text" required>
+                                </label>
+
+                                <label>
+                                    Estado
+                                    <input name="estado" type="text" maxlength="2" required>
+                                </label>
+                            </div>
+
+                            <label>
+                                Cidade
+                                <input name="cidade" type="text" autocomplete="address-level2" required>
+                            </label>
+
+                            <label>
+                                Ponto de referência
+                                <input name="referencia" type="text">
                             </label>
                         </div>
+                    </details>
 
-                        <label>
-                            Rua / endereco
-                            <input name="endereco" type="text" autocomplete="street-address" required>
-                        </label>
-
-                        <label>
-                            Complemento
-                            <input name="complemento" type="text" autocomplete="address-line3">
-                        </label>
-
-                        <div class="address-grid">
-                            <label>
-                                Bairro
-                                <input name="bairro" type="text" required>
-                            </label>
-
-                            <label>
-                                Estado
-                                <input name="estado" type="text" maxlength="2" required>
-                            </label>
-                        </div>
-
-                        <label>
-                            Cidade
-                            <input name="cidade" type="text" autocomplete="address-level2" required>
-                        </label>
-
-                        <label>
-                            Ponto de referencia
-                            <input name="referencia" type="text">
-                        </label>
-                    </div>
-
+                    <section class="tracking-card checkout-frete" aria-labelledby="checkout-frete-titulo">
+                        <h3 id="checkout-frete-titulo">Frete</h3>
+                        <button id="calcular-frete" type="button">Calcular frete</button>
+                        <label for="frete-opcoes">Escolha a entrega</label>
+                        <select id="frete-opcoes" aria-describedby="frete-feedback" disabled><option value="">Calcule o frete</option></select>
+                        <p id="frete-feedback" class="feedback" role="status"></p>
+                        <dl class="checkout-valores">
+                            <div><dt>Produtos</dt><dd id="frete-subtotal">R$ 0,00</dd></div>
+                            <div><dt>Frete</dt><dd id="frete-valor">A calcular</dd></div>
+                            <div><dt>Total do pedido</dt><dd id="frete-total">Selecione a entrega</dd></div>
+                        </dl>
+                    </section>
                     <div class="step-actions">
                         <button class="ghost-button" type="button" data-previous-step="resumo">Voltar</button>
                         <button type="button" data-next-step="pagamento">Continuar para pagamento</button>
@@ -159,37 +174,28 @@
 
                 <section class="checkout-step" data-step="pagamento">
                     <div class="step-heading">
-                        <h2>Pagamento</h2>
+                        <h2 tabindex="-1">Pagamento</h2>
                     </div>
 
-                    <div class="payment-grid">
-                        <label>
-                            Forma de pagamento
-                            <select name="metodo" required>
-                                <option value="pix">Pix</option>
-                            </select>
-                        </label>
-
-                        <label>
-                            Observacao do pedido
-                            <textarea name="observacao" rows="4"></textarea>
-                        </label>
-                    </div>
-
-                    <p id="pagamento-orientacao" class="result-text">Ao finalizar, seu pedido ficara aguardando pagamento. A loja confirmara o recebimento do Pix manualmente.</p>
-
-                    <section class="tracking-card" aria-label="Opcoes de entrega">
-                        <h3>Frete</h3>
-                        <button id="calcular-frete" type="button">Calcular frete para meu CEP</button>
-                        <label>Escolha a entrega<select id="frete-opcoes" disabled><option value="">Calcule o frete</option></select></label>
-                        <p id="frete-feedback" class="feedback" role="status"></p>
-                        <p>Prazo de transporte contado em dias uteis apos a postagem.</p>
-                        <p>Produtos: <strong id="frete-subtotal">R$ 0,00</strong> | Frete: <strong id="frete-valor">A calcular</strong></p>
+                    <section class="tracking-card checkout-pagamento" aria-labelledby="metodo-pagamento">
+                        <h3 id="metodo-pagamento">Pix</h3>
+                        <p id="pagamento-orientacao">Após criar o pedido, você verá a chave Pix e o valor. A loja confirma o recebimento.</p>
                     </section>
                     <div class="payment-summary">
-                        <span>Total do pedido</span>
+                        <div>
+                            <span>Total do pedido</span>
+                            <p id="payment-entrega" class="result-text"></p>
+                        </div>
                         <strong id="payment-total">R$ 0,00</strong>
                     </div>
+
+                    <details class="checkout-disclosure">
+                        <summary>Adicionar observação (opcional)</summary>
+                        <label>
+                            Observação do pedido
+                            <textarea name="observacao" rows="4"></textarea>
+                        </label>
+                    </details>
 
                     <p class="checkout-legal-links">Antes de finalizar, consulte <a href="/loja/atendimento">atendimento e devoluções</a> e nosso <a href="/loja/privacidade">aviso de privacidade</a>.</p>
 
@@ -202,7 +208,7 @@
                 <section class="checkout-step" data-step="acompanhamento">
                     <div class="order-result">
                         <p class="eyebrow">Pedido criado</p>
-                        <h2 id="order-number">Pedido</h2>
+                        <h2 id="order-number" tabindex="-1">Pedido</h2>
                         <p id="order-status" class="result-text"></p>
                         <div id="order-pix"></div>
                         <a id="tracking-link" class="hero-button" href="/loja">Ver acompanhamento</a>

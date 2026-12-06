@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
+    "build:deploy": "npm run db:generate && npm run build && npm run verificar:build",
     "start": "node dist/src/server.js",
     "check": "tsc --noEmit",
     "test:pedidos": "node --import tsx --test tests/pedidos-listagem.test.mjs",
@@ -47,7 +48,8 @@
   },
   "overrides": {
     "@prisma/config@7.10.0": {
-      "deepmerge-ts": "8.0.2"
+      "deepmerge-ts": "8.0.2",
+      "effect": "3.22.1"
     },
     "prisma@7.10.0": {
       "mysql2": "3.24.6"

@@ -1,4 +1,5 @@
 import { env } from "../config/env.js";
+import { VERSAO_AVISOS_CADASTRO } from "../config/avisos-cadastro.js";
 
 export function obterHomeApi() {
     return {
@@ -17,6 +18,7 @@ export function obterHomeApi() {
 
 export function obterConfiguracaoPublica() {
     return {
+        cadastro: { versaoAvisos: VERSAO_AVISOS_CADASTRO },
         pagamento: { mercadoPagoTeste: !!env.MERCADO_PAGO },
         app: {
             nome: env.APP_NOME

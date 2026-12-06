@@ -1,14 +1,14 @@
 import { Router } from "express";
 import { listarCategoriasProdutos, atualizarProduto, buscarProdutoPorId, cadastrarProduto, enviarImagemProduto, listarProdutos, removerImagemProduto, removerProduto } from "../controllers/produtos.controller.js";
-import { exigirAdmin } from "../middlewares/auth.middleware.js";
+import { exigirAdmin, validarAdminQuandoInformado } from "../middlewares/auth.middleware.js";
 
 export const produtosRoutes = Router();
 
-produtosRoutes.get("/", listarProdutos);
+produtosRoutes.get("/", validarAdminQuandoInformado, listarProdutos);
 
 produtosRoutes.get("/categorias", listarCategoriasProdutos);
 
-produtosRoutes.get("/:id", buscarProdutoPorId);
+produtosRoutes.get("/:id", validarAdminQuandoInformado, buscarProdutoPorId);
 
 produtosRoutes.post("/", exigirAdmin, cadastrarProduto);
 

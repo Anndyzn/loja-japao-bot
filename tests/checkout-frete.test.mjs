@@ -55,13 +55,16 @@ async function loja(handler = async () => json({subtotalProdutos: 20, opcoes: [o
         sessionStorage: {getItem: k => { conferir();return sessao.get(k); }, setItem: (k,v) => { conferir();sessao.set(k,v); },removeItem:k=>{conferir();sessao.delete(k);}}, criarQuadroPix: () => undefined, criarQuadroPagamento: () => undefined,
         setTimeout, clearTimeout, AbortController, crypto: webcrypto,
         fetch: async (path, options = {}) => {
-            if (path.startsWith('/produtos')) return json({dados: [produto]});
+            if (path.startsWith('/produtos/')) {
+                const atualizado = (opcoesTeste.produtos ?? [produto]).find(item => path === '/produtos/' + item.id);
+                return atualizado ? json(atualizado) : json({}, false, 404);
+            }
             if (path.startsWith('https://viacep')) return json({logradouro: 'Rua', bairro: 'Centro', localidade: 'Sao Paulo', uf: 'SP'});
             calls.push({path, headers: options.headers, body: options.body ? JSON.parse(options.body) : undefined});
             return handler(path, options);
         }
     });
-    const api = await vm.runInContext('(async () => {' + source + '; return {alterarQuantidade, finalizarPedido}; })()', context);
+    const api = await vm.runInContext('(async () => {' + source + '; return {alterarQuantidade, finalizarPedido, podeIrParaEtapa}; })()', context);
     if (!opcoesTeste.recuperacao) assert.equal(el('#store-feedback').textContent, ''); // Falha se a inicializacao do script quebrou.
     return {el, form, calls, api, storage, sessao, bloquearArmazenamento:()=>{bloqueado=true;}, calcular: () => el('#calcular-frete').emit('click'),
         selecionar: async token => { el('#frete-opcoes').value = token; await el('#frete-opcoes').emit('change'); },
@@ -70,11 +73,16 @@ async function loja(handler = async () => json({subtotalProdutos: 20, opcoes: [o
 
 test('exige escolha, soma o valor cotado e invalida ao alterar CEP ou quantidade', async () => {
     const l = await loja();
+    assert.equal(l.api.podeIrParaEtapa('pagamento'), false);
+    await l.form.emit('submit');
     await l.finalizar(); assert.equal(l.calls.length, 0);
     await l.calcular();
+    assert.equal(l.api.podeIrParaEtapa('pagamento'), false);
     assert.match(l.el('#payment-total').textContent, /Selecione/);
     assert.match(l.el('#frete-opcoes').children[1].textContent, /SIMULACAO/);
     await l.selecionar('cotacao'); assert.match(l.el('#payment-total').textContent, /38,75/);
+    assert.match(l.el('#frete-total').textContent, /38,75/);
+    assert.equal(l.api.podeIrParaEtapa('pagamento'), true);
     l.form.elements.cep.value = '22220000'; await l.form.elements.cep.emit('input');
     assert.equal(l.el('#frete-opcoes').disabled, true);
     await l.calcular(); await l.selecionar('cotacao');
@@ -94,6 +102,14 @@ test('resposta atrasada de uma cotacao anterior nao substitui a atual', async ()
     await l.selecionar('novo'); assert.match(l.el('#payment-total').textContent, /48,75/);
 });
 
+test('carrinho atualiza o produto selecionado fora da primeira página do catálogo', async () => {
+    const foraDaPrimeiraPagina = {...produto,id:51,preco:25};
+    const storage = new Map([['lojaJapaoCarrinho',JSON.stringify([{produto:foraDaPrimeiraPagina,quantidade:1}])]]);
+    const l = await loja(undefined,{storage,produtos:[foraDaPrimeiraPagina]});
+    assert.match(l.el('#cart-total').textContent,/25,00/);
+    assert.equal(JSON.parse(storage.get('lojaJapaoCarrinho'))[0].produto.id,51);
+});
+
 test('falha do provedor limpa cotacao anterior e impede checkout', async () => {
     let falhar = false;
     const l = await loja(async () => falhar ? json({mensagem: 'Frete indisponivel'}, false) : json({subtotalProdutos: 20, opcoes: [opcao()]}));
@@ -108,7 +124,7 @@ test('falha do provedor limpa cotacao anterior e impede checkout', async () => {
 test('cotacao vencida nao envia cliente nem pedido', async () => {
     const l = await loja(async () => json({subtotalProdutos: 20, opcoes: [opcao('vencida', Date.now() - 1000)]}));
     await l.calcular(); await l.selecionar('vencida'); await l.finalizar();
-    assert.equal(l.calls.length, 1); assert.match(l.el('#store-feedback').textContent, /frete valido/);
+    assert.equal(l.calls.length, 1); assert.match(l.el('#frete-feedback').textContent, /cotação venceu/);
 });
 
 test('checkout envia token, evita envio duplo e exibe total retornado pelo servidor', async () => {

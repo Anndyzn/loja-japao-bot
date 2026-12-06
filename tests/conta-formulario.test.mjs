@@ -2,9 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { formatarCpf, formatarTelefone, validarCamposConta, erroCpf } from '../public/loja/conta-formulario.js';
 import { validarCpf } from '../src/utils/cpf.ts';
+import { VERSAO_AVISOS_CADASTRO } from '../src/config/avisos-cadastro.ts';
 import { validarCadastroConta, validarSenhaCliente } from '../src/services/conta-cliente.service.ts';
 import { contaApi } from '../public/loja/conta-api.js';
-const dados = { nome: 'Cliente Teste', cpf: '11144477735', telefone: '11911112222', email: 'teste@example.com', senha: 'Senha-teste-123', confirmacao: 'Senha-teste-123', ciencia: 'sim' };
+const dados = { nome: 'Cliente Teste', cpf: '11144477735', telefone: '11911112222', email: 'teste@example.com', senha: 'Senha-teste-123', confirmacao: 'Senha-teste-123', ciencia: 'sim', versaoAvisos: VERSAO_AVISOS_CADASTRO };
 test('mascaras aceitam digitacao parcial, colagem e telefone fixo ou celular', () => {
     assert.equal(formatarCpf('1114'), '111.4'); assert.equal(formatarCpf('11144477735'), '111.444.777-35');
     assert.equal(formatarCpf('111.444.777-35'), '111.444.777-35'); assert.equal(formatarCpf('abc'), '');

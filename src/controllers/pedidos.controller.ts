@@ -8,37 +8,6 @@ import { obterParametrosPaginacao } from "../utils/paginacao.js";
 import { montarListagemPedidos } from "../utils/listagem-pedidos.js";
 import type { AcaoPedido } from "../utils/listagem-pedidos.js";
 import { idEhInvalido, validarAtualizacaoStatusPedido, validarCriacaoPedido } from "../utils/validacoes.js";
-import { validarTokenAdmin } from "../utils/tokens.js";
-
-function obterPermissaoProdutoInterno(req: Request) {
-    const authorization = req.headers.authorization;
-
-    if (!authorization) {
-        return {
-            permitir: false
-        };
-    }
-
-    if (!authorization.startsWith("Bearer ")) {
-        return {
-            permitir: false,
-            mensagemErro: "Token de admin invalido"
-        };
-    }
-
-    const token = authorization.replace("Bearer ", "").trim();
-
-    if (!validarTokenAdmin(token)) {
-        return {
-            permitir: false,
-            mensagemErro: "Token de admin invalido ou expirado"
-        };
-    }
-
-    return {
-        permitir: true
-    };
-}
 
 async function responderListagemPedidos(req: Request, res: Response, clienteId?: number) {
     const { status, pagina, limite, busca, precisaAcao, acao, ciclo, esperaPixHoras } = req.query;
@@ -178,6 +147,10 @@ export async function listarPedidosPorCliente(req: Request, res: Response) {
 }
 
 export async function cadastrarPedido(req: Request, res: Response) {
+    if (!res.locals.adminAutenticado) {
+        return res.status(401).json({ mensagem: "Token de admin invalido ou expirado" });
+    }
+
     const {
         clienteId,
         itens,
@@ -213,14 +186,6 @@ export async function cadastrarPedido(req: Request, res: Response) {
     }
 
     const observacaoTratada = typeof observacao === "string" ? observacao.trim() : undefined;
-    const permissaoProdutoInterno = obterPermissaoProdutoInterno(req);
-
-    if (permissaoProdutoInterno.mensagemErro) {
-        return res.status(401).json({
-            mensagem: permissaoProdutoInterno.mensagemErro
-        });
-    }
-
     const freteManualValido = typeof freteManualValor === "number" && Number.isFinite(freteManualValor) && freteManualValor >= 0;
 
     if (freteManualValor !== undefined && !freteManualValido) {
@@ -230,21 +195,15 @@ export async function cadastrarPedido(req: Request, res: Response) {
     if (
         tipoEnvioTratado === "nacional" &&
         (typeof freteToken !== "string" || !freteToken || freteToken.length > 8000) &&
-        !(permissaoProdutoInterno.permitir && freteManualValido)
+        !freteManualValido
     ) {
         return res.status(400).json({ mensagem: "Calcule e selecione o frete ou informe um frete manual combinado" });
     }
 
-    if (tipoEnvioTratado === "internacional_direto" && !permissaoProdutoInterno.permitir) {
-        return res.status(401).json({
-            mensagem: "Envio internacional direto so pode ser criado pelo admin"
-        });
-    }
-
     const resultado = await criarPedido(clienteId, itens, observacaoTratada, {
-        permitirProdutoInterno: permissaoProdutoInterno.permitir,
+        permitirProdutoInterno: true,
         freteToken,
-        freteManualValor: tipoEnvioTratado === "nacional" && permissaoProdutoInterno.permitir && freteManualValido
+        freteManualValor: tipoEnvioTratado === "nacional" && freteManualValido
             ? freteManualValor
             : undefined,
         freteInternacionalValor: tipoEnvioTratado === "internacional_direto" && typeof freteInternacionalValor === "number"

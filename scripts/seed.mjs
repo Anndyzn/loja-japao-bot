@@ -2,11 +2,17 @@ import { randomBytes, scryptSync } from "node:crypto";
 import pg from "pg";
 
 if (typeof process.loadEnvFile === "function") {
-    process.loadEnvFile(".env");
+    try {
+        process.loadEnvFile(".env");
+    } catch (error) {
+        if (error.code !== "ENOENT") {
+            throw error;
+        }
+    }
 }
 
 const connectionString = process.env.DATABASE_URL;
-const nodeEnv = process.env.NODE_ENV ?? "development";
+const producao = process.env.NODE_ENV?.trim() === "production";
 
 if (!connectionString) {
     throw new Error("DATABASE_URL nao configurada");
@@ -27,15 +33,15 @@ const EMAILS_ADMIN_PROIBIDOS = new Set([
 ]);
 
 function obterAdminInicial() {
-    const email = process.env.ADMIN_EMAIL ?? "admin@lojajapao.com";
+    const email = (process.env.ADMIN_EMAIL ?? "admin@lojajapao.com").trim().toLowerCase();
     const senha = process.env.ADMIN_PASSWORD ?? "admin123";
 
-    if (nodeEnv === "production") {
+    if (producao) {
         if (!process.env.ADMIN_EMAIL?.trim()) {
             throw new Error("ADMIN_EMAIL deve ser configurado para executar seed em producao");
         }
 
-        if (EMAILS_ADMIN_PROIBIDOS.has(email.toLowerCase())) {
+        if (EMAILS_ADMIN_PROIBIDOS.has(email)) {
             throw new Error("ADMIN_EMAIL nao pode usar valor de exemplo em producao");
         }
 
@@ -128,15 +134,7 @@ const clientesIniciais = [
     }
 ];
 
-const adminInicial = obterAdminInicial();
-
-const client = new Client({
-    connectionString
-});
-
-await client.connect();
-
-try {
+async function inserirDadosDemonstracao(client) {
     for (const produto of produtosIniciais) {
         await client.query(
             `
@@ -200,6 +198,17 @@ try {
             (SELECT COALESCE(MAX("id"), 1) FROM "Cliente")
         )
     `);
+}
+
+const adminInicial = obterAdminInicial();
+const client = new Client({ connectionString });
+
+await client.connect();
+
+try {
+    if (!producao) {
+        await inserirDadosDemonstracao(client);
+    }
 
     await client.query(
         `
@@ -207,17 +216,12 @@ try {
             VALUES ($1, $2, $3, NOW(), NOW())
             ON CONFLICT ("email") DO NOTHING
         `,
-        [adminInicial.nome, adminInicial.email.toLowerCase(), gerarHashSenha(adminInicial.senha)]
+        [adminInicial.nome, adminInicial.email, gerarHashSenha(adminInicial.senha)]
     );
 
-    await client.query(`
-        SELECT setval(
-            pg_get_serial_sequence('"Admin"', 'id'),
-            (SELECT COALESCE(MAX("id"), 1) FROM "Admin")
-        )
-    `);
-
-    console.log("Dados iniciais cadastrados no banco.");
+    console.log(producao
+        ? "Administrador inicial configurado."
+        : "Administrador inicial e dados de demonstracao configurados.");
 } finally {
     await client.end();
 }
