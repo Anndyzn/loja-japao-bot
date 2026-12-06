@@ -76,7 +76,7 @@ export function criarQuadroPix(pedido) {
         quadro.append(limite);
         timerPrazoPix = setTimeout(mostrarPrazoEncerrado, Math.max(0, prazo - Date.now()));
     }
-    orientacao.textContent = "No aplicativo do banco, escolha Pix por chave, cole a chave e informe o valor acima. Confira o recebedor antes de confirmar. Se ja pagou, aguarde a confirmacao da loja; nao pague novamente. O pedido continua pendente ate a conferencia manual.";
+    orientacao.textContent = "No app do banco, faça um Pix com a chave e o valor acima. Confira o recebedor. Se já pagou, aguarde a confirmação da loja.";
     quadro.append(valor, recebedor, rotulo, copiar, feedback, orientacao);
     return quadro;
 }

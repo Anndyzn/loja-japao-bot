@@ -18,7 +18,7 @@ export async function solicitarPosVenda(pedidoId: number, clienteId: number, tip
     const texto = textoOpcional(descricao);
     return prisma.$transaction(async tx => {
         await bloquearPedido(tx, pedidoId);
-        const pedido = await tx.pedido.findUnique({ where: { id: pedidoId }, select: { clienteId: true } });
+        const pedido = await tx.pedido.findUnique({ where: { id: pedidoId }, select: { clienteId: true, status: true } });
         if (!pedido || pedido.clienteId !== clienteId) throw new ErroPosVenda("Pedido nao encontrado.", 404);
         const aberta = await tx.solicitacaoPosVenda.findFirst({
             where: { pedidoId, status: { in: ["aberta", "em_atendimento"] } }, orderBy: { id: "desc" }
@@ -26,6 +26,9 @@ export async function solicitarPosVenda(pedidoId: number, clienteId: number, tip
         if (aberta) {
             if (aberta.tipo === tipo && aberta.descricao === texto) return { solicitacao: aberta, criadoAgora: false };
             throw new ErroPosVenda("Ja existe uma solicitacao em atendimento para este pedido.", 409);
+        }
+        if (tipo === "devolucao" && pedido.status !== "enviado") {
+            throw new ErroPosVenda("Para desistir antes do envio, solicite o cancelamento.", 409);
         }
         const solicitacao = await tx.solicitacaoPosVenda.create({ data: { pedidoId, tipo, descricao: texto } });
         return { solicitacao, criadoAgora: true };

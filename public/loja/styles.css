@@ -650,6 +650,25 @@ p {
     display: grid;
     gap: 12px;
 }
+.tracking-help-form [hidden],
+.tracking-help-form [role="status"]:empty { display: none; }
+
+.tracking-disclosure {
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--panel);
+    padding: 0 14px;
+    min-width: 0;
+}
+.tracking-disclosure > summary {
+    cursor: pointer;
+    min-height: 44px;
+    padding: 12px 0;
+    list-style-position: inside;
+    font-weight: 700;
+}
+.tracking-disclosure[open] > :not(summary) { margin-bottom: 14px; }
+.tracking-help-content { display: grid; gap: 12px; }
 
 .tracking-help-form label {
     display: grid;
@@ -1361,6 +1380,7 @@ body:has(.cart-drawer.open) { overflow: hidden; }
 @media (max-width: 700px) {
     .account-page .conta-pedidos { grid-template-columns: minmax(0, 1fr); }
     .order-page .tracking-details { grid-template-columns: minmax(0, 1fr); }
+    .order-page .tracking-result > .tracking-steps { display: none; }
 }
 @media (max-width: 480px) {
     :is(.account-page, .order-page) .tracking-shell { width: calc(100% - 20px); padding: 16px; gap: 18px; }

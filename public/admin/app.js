@@ -2794,6 +2794,9 @@ function criarRastreioPedido(pedido) {
     aviso.textContent = "A cotação não emite a etiqueta. Após a postagem, informe o código e salve o rastreio antes de marcar como enviado. " +
         (pedido.freteTransportadora ? "A transportadora foi preenchida automaticamente; confira e corrija se necessário. " : "Informe também a transportadora. ") +
         "O frete escolhido pelo cliente permanece registrado no pedido.";
+    if (pedido.envioPausadoPorCancelamento) {
+        aviso.textContent = "Envio pausado. Atenda ao pedido de cancelamento na aba Visão geral antes de postar.";
+    }
     const mensagem = document.createElement("p");
     mensagem.className = "feedback";
     mensagem.setAttribute("role", "status");
@@ -2827,7 +2830,7 @@ function criarRastreioPedido(pedido) {
         campo.addEventListener("change", atualizarAcoesRastreio);
     }
 
-    if (pedido.status === "pago" && !pedido.pagamentoMercadoPagoIniciado && pedido.transportadora && pedido.codigoRastreio) {
+    if (pedido.status === "pago" && !pedido.pagamentoMercadoPagoIniciado && !pedido.envioPausadoPorCancelamento && pedido.transportadora && pedido.codigoRastreio) {
         marcarEnviado = criarBotao("Marcar como enviado");
         marcarEnviado.addEventListener("click", async () => {
             if (operacaoEmAndamento || rastreioAlterado()) return;
@@ -3332,6 +3335,9 @@ function renderizarDetalhesPedido(pedido, cliente, pagamentos, solicitacoesPosVe
             formularioDevolucao.open = true;
             focarSecaoPedidoModal(formularioDevolucao);
         });
+    } else if (pedido.envioPausadoPorCancelamento) {
+        atalho = criarBotao("Atender cancelamento");
+        atalho.addEventListener("click", () => abas.selecionar("visao-geral", true));
     } else if (pedido.status === "pendente") {
         atalho = criarBotao("Ver pagamento");
         atalho.addEventListener("click", () => abas.selecionar("pagamento", true));
@@ -3457,6 +3463,9 @@ function tempoEsperaPagamento(pedido, agora = Date.now()) {
 }
 
 function obterProximaAcaoPedido(pedido) {
+    if (pedido.envioPausadoPorCancelamento) {
+        return { texto: "Envio pausado", detalhe: "Atenda ao pedido de cancelamento antes de postar.", status: "pendente", prioridade: "pix" };
+    }
     if (pedido.posVendaPendente) {
         return { texto: "Atender solicitacao", detalhe: "Cliente solicitou cancelamento, devolucao ou relatou um problema.", status: "pendente", prioridade: "pix" };
     }
@@ -3575,7 +3584,7 @@ function criarLinhaPedido(pedido) {
         verificarMp.addEventListener("click", () => consultarPagamentoMercadoPago(pedido.id, verificarMp));
         actions.append(verificarMp);
     }
-    if (pedido.status === "pago" && !pedido.pagamentoMercadoPagoIniciado) {
+    if (pedido.status === "pago" && !pedido.pagamentoMercadoPagoIniciado && !pedido.envioPausadoPorCancelamento) {
         if (pedido.transportadora && pedido.codigoRastreio) {
             adicionarAcao("Enviar", "enviado");
         } else {

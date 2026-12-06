@@ -78,6 +78,7 @@ export type PedidoResposta = {
     pagamentoMercadoPagoEmRevisao?: boolean;
     pixManualReembolsado?: boolean;
     posVendaPendente?: boolean;
+    envioPausadoPorCancelamento?: boolean;
     observacao?: string;
     enderecoEntrega?: EnderecoEntregaResposta;
     transportadora: string | null;
@@ -102,7 +103,7 @@ type PedidoComItens = {
     status: StatusPedido;
     cobrancaMercadoPago?: { revisao: boolean } | null;
     _count?: { pagamentos: number };
-    solicitacoesPosVenda?: Array<{ id: number }>;
+    solicitacoesPosVenda?: Array<{ tipo: string }>;
     observacao: string | null;
     entregaCpf: string | null;
     entregaNome: string | null;
@@ -237,6 +238,11 @@ function clienteTemEnderecoCompleto(cliente: {
     );
 }
 
+function envioPausadoPorCancelamento(pedido: Pick<PedidoComItens, "status" | "solicitacoesPosVenda">) {
+    return (pedido.status === "pendente" || pedido.status === "pago") &&
+        (pedido.solicitacoesPosVenda?.some(item => item.tipo === "cancelamento") ?? false);
+}
+
 function formatarPedido(pedido: PedidoComItens): PedidoResposta {
     const resposta: PedidoResposta = {
         id: pedido.id,
@@ -267,7 +273,8 @@ function formatarPedido(pedido: PedidoComItens): PedidoResposta {
         } : {}),
         ...(pedido._count !== undefined ? { pixManualReembolsado: pedido._count.pagamentos > 0 } : {}),
         ...(pedido.solicitacoesPosVenda !== undefined ? {
-            posVendaPendente: pedido.solicitacoesPosVenda.length > 0
+            posVendaPendente: pedido.solicitacoesPosVenda.length > 0,
+            envioPausadoPorCancelamento: envioPausadoPorCancelamento(pedido)
         } : {}),
         transportadora: pedido.transportadora,
         codigoRastreio: pedido.codigoRastreio,
@@ -382,7 +389,7 @@ const includeItensPedido = {
     },
     solicitacoesPosVenda: {
         where: { status: { not: "encerrada" } },
-        select: { id: true }, take: 1
+        select: { tipo: true }
     },
     itens: {
         orderBy: {
@@ -867,6 +874,9 @@ export async function atualizarStatusPedidoPorId(
         }
 
         if (status === "enviado") {
+            if (envioPausadoPorCancelamento(pedido)) {
+                return { mensagemErro: "Envio pausado. Atenda a solicitação de cancelamento antes de prosseguir." };
+            }
             if (pedido.status !== "pago") {
                 return {
                     mensagemErro: "Pedido precisa estar pago antes de ser enviado"

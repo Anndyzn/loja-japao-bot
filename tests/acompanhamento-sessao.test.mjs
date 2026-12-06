@@ -60,3 +60,43 @@ test('consultar pedido nao cria atalho no navegador', async()=>{
     const t=tela({query:'?pedido=42'});await t.pronto();
     assert.equal(t.storage.has('lojaJapaoUltimoPedido'),false);
 });
+
+test('pedido enviado pergunta se recebeu e direciona cancelamento ou devolução', async () => {
+    const trecho = source.slice(source.indexOf('function criarAtendimentoPedido('), source.indexOf('function renderizarPedido('));
+    const enviados = [];
+    class Item extends Elemento {
+        constructor(tag) { super(); this.tag = tag; }
+        setAttribute() {}
+        replaceChildren(...filhos) {
+            super.replaceChildren(...filhos);
+            if (this.tag === 'select') this.value = filhos[0]?.value ?? '';
+        }
+    }
+    const context = {
+        document: { createElement: tag => new Item(tag) },
+        Option: class extends Item {
+            constructor(texto, valor) { super('option'); this.textContent = texto; this.value = valor; }
+        },
+        contaApi: async (_url, dados) => enviados.push(dados.tipo),
+        buscarPedido: async () => {},
+        trackingResult: { querySelector: () => null }
+    };
+    const renderizar = vm.runInNewContext(trecho + '; criarAtendimentoPedido', context);
+    for (const [resposta, tipoEsperado] of [['nao', 'cancelamento'], ['sim', 'devolucao']]) {
+        const secao = renderizar({status:'enviado', pedidoId:42}, []);
+        assert.equal(secao.open, false);
+        const [form] = secao.children[1].children;
+        const [pergunta, assunto] = form.children;
+        assert.equal(pergunta.textContent, 'Você já recebeu o produto?');
+        assert.equal(assunto.hidden, true);
+        await form.requestSubmit();
+        assert.ok(!enviados.includes(tipoEsperado));
+        const escolha = pergunta.children[0];
+        escolha.value = resposta;
+        escolha.events.change();
+        assert.equal(assunto.hidden, false);
+        assert.equal(assunto.children[0].value, tipoEsperado);
+        await form.requestSubmit();
+    }
+    assert.deepEqual(enviados, ['cancelamento', 'devolucao']);
+});

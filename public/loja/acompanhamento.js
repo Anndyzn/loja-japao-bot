@@ -191,16 +191,19 @@ function criarResumoValoresPedido(pedido) {
     return valores;
 }
 
-function criarProximaOrientacao(pedido) {
+function criarProximaOrientacao(pedido, cancelamentoEmAberto) {
     const quadro = document.createElement("section");
     quadro.className = "tracking-next-step";
     const titulo = document.createElement("h3");
     titulo.textContent = "O que acontece agora?";
     const descricao = document.createElement("p");
-    if (pedido.status === "cancelado") {
-        descricao.textContent = "Este pedido foi cancelado. Se precisar de ajuda, fale com a loja.";
+    if (cancelamentoEmAberto) {
+        titulo.textContent = "Aguardando a loja";
+        descricao.textContent = "A loja vai analisar seu pedido. Acompanhe a resposta aqui.";
+    } else if (pedido.status === "cancelado") {
+        descricao.textContent = "Se precisar de ajuda, envie uma solicitação nesta página.";
     } else if (pedido.status === "pago") {
-        descricao.textContent = "Pagamento confirmado. A loja esta preparando o envio; o rastreio aparecera aqui quando for informado.";
+        descricao.textContent = "O rastreio aparecerá aqui após a postagem.";
     } else if (pedido.mercadoPago?.revisao) {
         descricao.textContent = "O pagamento esta em revisao. Fale com a loja antes de tentar pagar novamente.";
     } else if (pedido.mercadoPago?.iniciada && !pedido.mercadoPago?.disponivel) {
@@ -216,25 +219,25 @@ function criarProximaOrientacao(pedido) {
     return quadro;
 }
 
-function criarAtendimentoPedido(pedido) {
-    const secao = document.createElement("section");
-    secao.className = "tracking-card tracking-help";
-    const titulo = document.createElement("h3");
-    titulo.textContent = "Precisa cancelar ou devolver?";
-    const explicacao = document.createElement("p");
-    explicacao.textContent = "Envie sua solicitacao aqui. O pedido e o pagamento nao mudam automaticamente. Acompanhe a resposta nesta pagina.";
-    secao.append(titulo, explicacao);
-    const solicitacoes = Array.isArray(pedido.solicitacoesPosVenda) ? pedido.solicitacoesPosVenda : [];
-    const tipos = { cancelamento: "Cancelamento", devolucao: "Devolução", problema: "Problema com o produto" };
+function criarAtendimentoPedido(pedido, solicitacoes) {
+    const secao = document.createElement("details");
+    secao.className = "tracking-disclosure tracking-help";
+    secao.open = solicitacoes.length > 0;
+    const titulo = document.createElement("summary");
+    titulo.textContent = solicitacoes.length ? "Atendimento do pedido" : "Preciso de ajuda com o pedido";
+    const conteudo = document.createElement("div");
+    conteudo.className = "tracking-help-content";
+    secao.append(titulo, conteudo);
+    const tipos = { cancelamento: "Cancelamento", devolucao: "Devolução", problema: "Problema com o pedido" };
     const estados = { aberta: "Recebida", em_atendimento: "Em atendimento", encerrada: "Atendimento encerrado" };
     for (const item of solicitacoes) {
         const linha = document.createElement("p");
         linha.textContent = (tipos[item.tipo] || item.tipo) + " · " + (estados[item.status] || item.status) + " · " + formatarData(item.criadoEm);
-        secao.append(linha);
+        conteudo.append(linha);
         if (item.resolucao) {
             const resposta = document.createElement("p");
             resposta.textContent = "Resposta da loja: " + item.resolucao;
-            secao.append(resposta);
+            conteudo.append(resposta);
         }
     }
     if (solicitacoes.some(item => item.status !== "encerrada")) return secao;
@@ -244,10 +247,13 @@ function criarAtendimentoPedido(pedido) {
     rotuloTipo.textContent = "O que aconteceu?";
     const tipo = document.createElement("select");
     tipo.required = true;
-    for (const [valor, texto] of Object.entries(tipos)) {
-        const opcao = document.createElement("option"); opcao.value = valor; opcao.textContent = texto; tipo.append(opcao);
+
+    function mostrarOpcoes(tipoDesistencia) {
+        const opcoes = [];
+        if (tipoDesistencia) opcoes.push(new Option(tipos[tipoDesistencia], tipoDesistencia));
+        opcoes.push(new Option("Relatar um problema", "problema"));
+        tipo.replaceChildren(...opcoes);
     }
-    tipo.value = pedido.status === "enviado" ? "devolucao" : "cancelamento";
     rotuloTipo.append(tipo);
     const rotuloMensagem = document.createElement("label");
     rotuloMensagem.textContent = "Mensagem (opcional)";
@@ -257,24 +263,55 @@ function criarAtendimentoPedido(pedido) {
     const enviar = document.createElement("button");
     enviar.type = "submit"; enviar.className = "hero-button"; enviar.textContent = "Enviar solicitação";
     const aviso = document.createElement("p"); aviso.setAttribute("role", "status");
+    if (pedido.status === "enviado") {
+        const rotuloRecebimento = document.createElement("label");
+        rotuloRecebimento.textContent = "Você já recebeu o produto?";
+        const recebimento = document.createElement("select");
+        recebimento.required = true;
+        recebimento.append(
+            new Option("Selecione", ""),
+            new Option("Ainda não recebi", "nao"),
+            new Option("Já recebi", "sim")
+        );
+        rotuloTipo.hidden = tipo.disabled = enviar.disabled = true;
+        recebimento.addEventListener("change", () => {
+            const semResposta = !recebimento.value;
+            rotuloTipo.hidden = tipo.disabled = enviar.disabled = semResposta;
+            if (!semResposta) mostrarOpcoes(recebimento.value === "sim" ? "devolucao" : "cancelamento");
+        });
+        rotuloRecebimento.append(recebimento);
+        form.append(rotuloRecebimento);
+    } else {
+        mostrarOpcoes(pedido.status === "cancelado" ? null : "cancelamento");
+    }
     form.append(rotuloTipo, rotuloMensagem, enviar, aviso);
     form.addEventListener("submit", async evento => {
-        evento.preventDefault(); enviar.disabled = true; aviso.textContent = "Enviando...";
+        evento.preventDefault();
+        if (form.inert || tipo.disabled || !tipo.value) return;
+        form.inert = true;
+        enviar.disabled = true;
+        aviso.textContent = "Enviando...";
         try {
             await contaApi("/pedidos/" + pedido.pedidoId + "/pos-venda", { tipo: tipo.value, descricao: mensagem.value });
+            aviso.textContent = "Solicitação recebida.";
             await buscarPedido(pedido.pedidoId);
+            trackingResult.querySelector(".tracking-help summary")?.focus();
         } catch (erro) {
             aviso.textContent = erro.message;
+            form.inert = false;
             enviar.disabled = false;
         }
     });
-    secao.append(form);
+    conteudo.append(form);
     return secao;
 }
 
 function renderizarPedido(pedido) {
     const indiceAtual = obterIndiceStatus(pedido.status);
     const pedidoCancelado = pedido.status === "cancelado";
+    const solicitacoes = Array.isArray(pedido.solicitacoesPosVenda) ? pedido.solicitacoesPosVenda : [];
+    const cancelamentoEmAberto = !pedidoCancelado && pedido.status !== "enviado" &&
+        solicitacoes.some(item => item.tipo === "cancelamento" && item.status !== "encerrada");
 
     trackingResult.classList.remove("hidden");
     trackingResult.replaceChildren();
@@ -284,7 +321,9 @@ function renderizarPedido(pedido) {
 
     const titulo = document.createElement("div");
     const numero = document.createElement("p"); numero.className = "eyebrow"; numero.textContent = "Pedido #" + pedido.pedidoId;
-    const mensagem = document.createElement("h2"); mensagem.textContent = pedido.mensagem; mensagem.tabIndex = -1;
+    const mensagem = document.createElement("h2");
+    mensagem.textContent = cancelamentoEmAberto ? "Cancelamento solicitado." : pedido.mensagem;
+    mensagem.tabIndex = -1;
     const meta = document.createElement("p"); meta.className = "tracking-meta";
     meta.textContent = "Criado em " + formatarData(pedido.criadoEm) + " · " + pedido.cliente.nome;
     titulo.append(numero, mensagem, meta);
@@ -308,8 +347,14 @@ function renderizarPedido(pedido) {
         status.append(cancelado);
     }
 
+    const detalhesRecolhiveis = document.createElement("details");
+    detalhesRecolhiveis.className = "tracking-disclosure tracking-order-details";
+    detalhesRecolhiveis.open = window.matchMedia("(min-width: 701px)").matches;
+    const rotuloDetalhes = document.createElement("summary");
+    rotuloDetalhes.textContent = "Detalhes do pedido";
     const detalhes = document.createElement("section");
     detalhes.className = "tracking-details";
+    detalhesRecolhiveis.append(rotuloDetalhes, detalhes);
 
     const pagamento = document.createElement("article");
     pagamento.className = "tracking-card";
@@ -341,7 +386,12 @@ function renderizarPedido(pedido) {
 
     itens.append(itensTitulo, itensLista);
     const quadroPix = criarQuadroPagamento(pedido);
-    if (quadroPix) { quadroPix.classList.add("tracking-pix"); detalhes.append(quadroPix); }
+    let painelProximo = null;
+    if (quadroPix) {
+        quadroPix.classList.add("tracking-pix");
+        if (pedido.status === "pendente" && !cancelamentoEmAberto) painelProximo = quadroPix;
+        else detalhes.append(quadroPix);
+    }
     else detalhes.append(pagamento);
     detalhes.append(criarResumoValoresPedido(pedido), itens);
     if (pedido.tipoEnvio === "internacional_direto") {
@@ -364,9 +414,6 @@ function renderizarPedido(pedido) {
         descricao.textContent = pedido.freteTransportadora + " / " + pedido.freteServico + " - " + formatarMoeda(pedido.freteValor) + prazo + (pedido.freteAmbiente === "sandbox" ? " (SIMULACAO)" : "");
         frete.append(titulo, descricao); detalhes.append(frete);
     }
-
-
-    let painelProximo = null;
     if (pedido.status === "enviado") {
         const envio = document.createElement("article");
         envio.className = "tracking-card tracking-shipment";
@@ -413,12 +460,8 @@ function renderizarPedido(pedido) {
         detalhes.append(historico);
     }
 
-    if (painelProximo) {
-        trackingResult.append(resumo, painelProximo, status);
-    } else {
-        trackingResult.append(resumo, status, criarProximaOrientacao(pedido));
-    }
-    trackingResult.append(detalhes, criarAtendimentoPedido(pedido));
+    trackingResult.append(resumo, status, painelProximo ?? criarProximaOrientacao(pedido, cancelamentoEmAberto));
+    trackingResult.append(criarAtendimentoPedido(pedido, solicitacoes), detalhesRecolhiveis);
 }
 
 async function buscarPedido(pedidoId) {

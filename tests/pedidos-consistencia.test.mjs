@@ -11,7 +11,7 @@ if(!/^loja_japao_test_[a-f0-9]{32}$/.test(nome??'') || new URL(process.env.DATAB
     throw Error('Execute npm run test:consistencia para usar um banco temporario isolado.');
 }
 const {prisma}=await import('../src/lib/prisma.ts');
-const {criarPedido:criarPedidoReal,atualizarStatusPedidoPorId:status,atualizarRastreioPedidoPorId:rastreio}=await import('../src/services/pedidos.service.ts');
+const {criarPedido:criarPedidoReal,atualizarStatusPedidoPorId:status,atualizarRastreioPedidoPorId:rastreio,obterPedidoPorId}=await import('../src/services/pedidos.service.ts');
 const {solicitarPosVenda,atualizarPosVenda}=await import('../src/services/pos-venda.service.ts');
 const {obterAcompanhamentoPedido}=await import('../src/services/acompanhamento.service.ts');
 const {criarPagamento}=await import('../src/services/pagamentos.service.ts');
@@ -131,6 +131,40 @@ test('pago so pela confirmacao Pix; envio exige pagamento e rastreio; etapas nao
     await rastreio(id,'Correios','BR123');assert.ok((await status(id,'enviado')).pedido);
     await status(id,'enviado');assert.ok((await status(id,'cancelado')).mensagemErro);assert.ok((await status(id,'pago')).mensagemErro);
     assert.equal((await estado(id)).historico.filter(h=>h.status==='enviado').length,1);assert.equal(await estoque(p),4);
+});
+
+test('cancelamento aberto pausa envio até encerrar e não movimenta estoque ou pagamento', async () => {
+    const { p, id } = await fixture();
+    await pagar(id, 'pix');
+    await rastreio(id, 'Correios', 'TESTE123');
+    await assert.rejects(solicitarPosVenda(id, cliente.id, 'devolucao', null), /antes do envio/);
+
+    const { solicitacao } = await solicitarPosVenda(id, cliente.id, 'cancelamento', 'Solicitação de teste');
+    assert.equal((await obterPedidoPorId(id)).envioPausadoPorCancelamento, true);
+    assert.match((await status(id, 'enviado')).mensagemErro, /Envio pausado/);
+    await atualizarPosVenda(id, solicitacao.id, 'em_atendimento', null);
+    assert.match((await status(id, 'enviado')).mensagemErro, /Envio pausado/);
+    const pausado = await estado(id);
+    assert.equal(pausado.status, 'pago');
+    assert.equal(pausado.pagamentos[0].status, 'aprovado');
+    assert.equal(await estoque(p), 4);
+
+    await atualizarPosVenda(id, solicitacao.id, 'encerrada', 'Cliente decidiu continuar com o pedido.');
+    const enviado = await status(id, 'enviado');
+    assert.equal(enviado.pedido.status, 'enviado');
+    assert.equal(enviado.pedido.envioPausadoPorCancelamento, false);
+    assert.equal((await solicitarPosVenda(id, cliente.id, 'devolucao', null)).solicitacao.tipo, 'devolucao');
+    assert.equal((await estado(id)).status, 'enviado');
+});
+
+test('solicitação de problema continua atendida sem bloquear a postagem', async () => {
+    const {id} = await fixture();
+    await pagar(id, 'pix');
+    await rastreio(id, 'Correios', 'TESTE456');
+    await solicitarPosVenda(id, cliente.id, 'problema', 'Dúvida sobre o produto');
+    const enviado = await status(id, 'enviado');
+    assert.equal(enviado.pedido.status, 'enviado');
+    assert.equal(enviado.pedido.posVendaPendente, true);
 });
 test('envio concorrente com cancelamento termina em apenas uma das etapas',async()=>{
     const {p,id}=await fixture();await pagar(id,'pix');await rastreio(id,'Correios','BR456');
