@@ -1,4 +1,10 @@
-// Guarda somente o identificador da tentativa; endereço e CPF não vão para o armazenamento.
+export const CHAVE_RASCUNHO_CHECKOUT = "hkCheckoutRascunho";
+
+export function limparRascunhoCheckout() {
+    try { sessionStorage.removeItem(CHAVE_RASCUNHO_CHECKOUT); } catch { /* armazenamento indisponível */ }
+}
+
+// O identificador permite recuperar o pedido sem repetir a compra nem guardar dados do pedido.
 export function criarTentativaCheckout(clienteId, apiFetch) {
     const armazenamento = "hkCheckoutTentativa:" + clienteId;
     let chave;
@@ -6,15 +12,26 @@ export function criarTentativaCheckout(clienteId, apiFetch) {
         if (chave) return chave;
         try { chave = sessionStorage.getItem(armazenamento); }
         catch { throw new Error("Permita o armazenamento deste site no navegador para finalizar com segurança."); }
-        if (chave && !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(chave)) {
+        if (chave && !chaveValida(chave)) {
             throw new Error("Não foi possível conferir sua última tentativa. Consulte Meus pedidos antes de continuar.");
         }
         return chave;
     }
-    async function recuperar() {
-        if (!ler()) return null;
-        try { return await apiFetch("/checkout/" + chave); }
+    function chaveValida(valor) {
+        return typeof valor === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(valor);
+    }
+    async function consultar(identificador) {
+        if (!identificador) return null;
+        try { return await apiFetch("/checkout/" + identificador); }
         catch (erro) { if (erro.status === 404) return null; throw erro; }
+    }
+    function recuperar() {
+        return consultar(ler());
+    }
+    function recuperarConcluido() {
+        const concluido = history.state?.checkoutConcluido;
+        return concluido?.clienteId === clienteId && chaveValida(concluido.chave)
+            ? consultar(concluido.chave) : null;
     }
     async function enviar(dados) {
         if (!ler()) {
@@ -41,7 +58,11 @@ export function criarTentativaCheckout(clienteId, apiFetch) {
         }
     }
     function concluir() {
-        try { sessionStorage.removeItem(armazenamento); chave = null; } catch { /* mantém a recuperação disponível */ }
+        try {
+            if (chave) history.replaceState({ ...history.state, checkoutConcluido: { clienteId, chave } }, "");
+            sessionStorage.removeItem(armazenamento);
+            chave = null;
+        } catch { /* mantém a recuperação disponível */ }
     }
-    return { recuperar, enviar, concluir };
+    return { recuperar, recuperarConcluido, enviar, concluir };
 }

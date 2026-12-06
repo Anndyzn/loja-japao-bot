@@ -3,6 +3,7 @@ import { iniciarEnderecoConta } from "./conta-endereco.js";
 import { prepararFormularioConta } from "./conta-formulario.js";
 import { aplicarConfiguracaoPublica } from "./configuracao.js";
 import { contaApi, obterContaCliente, destinoAposLogin } from "./conta-api.js";
+import { limparRascunhoCheckout } from "./checkout-tentativa.js";
 import { esquecerUltimoPedido } from "./pedido-sessao.js";
 const configuracaoConta = aplicarConfiguracaoPublica("Minha conta");
 const el = id => document.getElementById(id);
@@ -130,7 +131,20 @@ function mostrarFormularioAcesso(cadastro) {
 el("mostrar-entrar").addEventListener("click", () => mostrarFormularioAcesso(false));
 el("mostrar-cadastro").addEventListener("click", () => mostrarFormularioAcesso(true));
 el("conta-sair").addEventListener("click",async()=>{
-    try {await contaApi("/conta/sair",{});enderecoConta.limpar();solicitacoesConta.limpar();consultaPedidos++;esquecerUltimoPedido();el("conta-pedidos").replaceChildren();pagina=1;feedback("Voce saiu da conta.");await carregar();}catch(erro){feedback(erro.message);}
+    try {
+        await contaApi("/conta/sair", {});
+        limparRascunhoCheckout();
+        enderecoConta.limpar();
+        solicitacoesConta.limpar();
+        consultaPedidos++;
+        esquecerUltimoPedido();
+        el("conta-pedidos").replaceChildren();
+        pagina = 1;
+        feedback("Voce saiu da conta.");
+        await carregar();
+    } catch (erro) {
+        feedback(erro.message);
+    }
 });
 for (const [id,delta] of [["pedidos-anterior",-1],["pedidos-proximo",1]]) el(id).addEventListener("click",async()=>{
     el("pedidos-anterior").disabled=el("pedidos-proximo").disabled=true;

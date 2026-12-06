@@ -7,13 +7,13 @@ import vm from 'node:vm';
 // Executa o script real da loja com DOM/API simulados, sem dependencias ou rede.
 const sessaoSource = (await readFile(new URL('../public/loja/pedido-sessao.js', import.meta.url), 'utf8')).replaceAll('export function ', 'function ');
 const enderecoSource = (await readFile(new URL('../public/loja/endereco.js', import.meta.url), 'utf8')).replaceAll('export function ', 'function ').replaceAll('export const ', 'const ');
-const tentativaSource = (await readFile(new URL('../public/loja/checkout-tentativa.js', import.meta.url), 'utf8')).replaceAll('export function ', 'function ');
+const tentativaSource = (await readFile(new URL('../public/loja/checkout-tentativa.js', import.meta.url), 'utf8')).replaceAll('export function ', 'function ').replaceAll('export const ', 'const ');
 const source = sessaoSource + enderecoSource + tentativaSource + (await readFile(new URL('../public/loja/carrinho.js', import.meta.url), 'utf8'))
     .replace('import { aplicarConfiguracaoPublica } from "./configuracao.js";', 'const aplicarConfiguracaoPublica = () => Promise.resolve({});')
     .replace('import { salvarUltimoPedido, montarAtalhoUltimoPedido } from "./pedido-sessao.js";', '')
-    .replace('import { instalarBuscaCep, camposEnderecoConta, enderecoCompleto } from "./endereco.js";', '')
-    .replace('import { obterContaCliente } from "./conta-api.js";', '')
-    .replace('import { criarTentativaCheckout } from "./checkout-tentativa.js";', '')
+    .replace('import { instalarBuscaCep, camposEnderecoConta, enderecoCompleto, validarCamposEndereco } from "./endereco.js";', '')
+    .replace('import { contaApi, obterContaCliente } from "./conta-api.js";', '')
+    .replace('import { CHAVE_RASCUNHO_CHECKOUT, limparRascunhoCheckout, criarTentativaCheckout } from "./checkout-tentativa.js";', '')
     .replace('import { criarQuadroPagamento } from "./pagamento.js";', '')
     .replace('import { criarQuadroPix } from "./pix.js";', '');
 class Element {
@@ -44,15 +44,22 @@ async function loja(handler = async () => json({subtotalProdutos: 20, opcoes: [o
     form.elements.nome.value = 'Cliente'; form.elements.telefone.value = '11999990000';
     const storage = opcoesTeste.storage ?? new Map([['lojaJapaoCarrinho', JSON.stringify([{produto, quantidade: 2}])]]);
     const sessao = opcoesTeste.sessao ?? new Map();
+    const historico = opcoesTeste.historico ?? { state: null, replaceState(state) { this.state = state; } };
     let bloqueado = false;
     const conferir = () => { if (bloqueado) throw Error('Armazenamento bloqueado'); };
     const context = vm.createContext({
-        obterContaCliente: async () => opcoesTeste.semConta ? null : ({ cliente: {id:1,nome:'Cliente',cpf:'11144477735',telefone:'11999990000',cep:'01001000'},emailLogin:'cliente@example.com' }),
+        obterContaCliente: async () => opcoesTeste.semConta ? null : ({ cliente: {id:1,nome:'Cliente',cpf:'11144477735',telefone:'11999990000',cep:'01001000',...opcoesTeste.cliente},emailLogin:'cliente@example.com' }),
+        contaApi: async (path, dados) => {
+            const body = JSON.stringify(dados);
+            calls.push({ path, body: JSON.parse(body) });
+            return (await handler(path, { method: 'POST', body })).json();
+        },
         document: {querySelector: el, querySelectorAll: () => [], createElement: () => new Element()},
         Option: class extends Element { constructor(label, value) { super(); this.textContent = label; this.value = value; } },
         FormData: class { constructor(form) { this.fields = Object.fromEntries(Object.entries(form.elements).map(([k,v]) => [k, v.value])); } get(k) { return this.fields[k]; } },
         localStorage: {getItem: k => storage.get(k), setItem: (k,v) => { conferir();storage.set(k,v); }},
         sessionStorage: {getItem: k => { conferir();return sessao.get(k); }, setItem: (k,v) => { conferir();sessao.set(k,v); },removeItem:k=>{conferir();sessao.delete(k);}}, criarQuadroPix: () => undefined, criarQuadroPagamento: () => undefined,
+        history: historico,
         setTimeout, clearTimeout, AbortController, crypto: webcrypto,
         fetch: async (path, options = {}) => {
             if (path.startsWith('/produtos/')) {
@@ -64,9 +71,9 @@ async function loja(handler = async () => json({subtotalProdutos: 20, opcoes: [o
             return handler(path, options);
         }
     });
-    const api = await vm.runInContext('(async () => {' + source + '; return {alterarQuantidade, finalizarPedido, podeIrParaEtapa}; })()', context);
+    const api = await vm.runInContext('(async () => {' + source + '; return {alterarQuantidade, finalizarPedido, navegarEtapa, podeIrParaEtapa, etapa: () => etapaAtual}; })()', context);
     if (!opcoesTeste.recuperacao) assert.equal(el('#store-feedback').textContent, ''); // Falha se a inicializacao do script quebrou.
-    return {el, form, calls, api, storage, sessao, bloquearArmazenamento:()=>{bloqueado=true;}, calcular: () => el('#calcular-frete').emit('click'),
+    return {el, form, calls, api, storage, sessao, historico, bloquearArmazenamento:()=>{bloqueado=true;}, calcular: () => el('#calcular-frete').emit('click'),
         selecionar: async token => { el('#frete-opcoes').value = token; await el('#frete-opcoes').emit('change'); },
         finalizar: () => api.finalizarPedido({preventDefault() {}})};
 }
@@ -159,6 +166,87 @@ const compraOk = async path => {
     if(path==='/fretes/cotacao') return json({subtotalProdutos:20,opcoes:[opcao()]});
     return json({id:42,total:38.75,subtotalProdutos:20,freteValor:18.75,status:'pendente'});
 };
+const endereco = {cep:'01001-000',endereco:'Rua teste',numero:'10',complemento:'',bairro:'Centro',cidade:'São Paulo',estado:'SP',referencia:''};
+function preencherEntrega(lojaTeste, dados = endereco) {
+    for (const [campo, valor] of Object.entries(dados)) lojaTeste.form.elements[campo].value = valor;
+}
+
+test('salva endereço principal da conta antes da cotação e confirma outro apenas no checkout', async () => {
+    const l = await loja(async () => json({cliente: {...endereco, id:1, cep:'01001000'}}));
+    preencherEntrega(l);
+    await l.el('#salvar-endereco-checkout').emit('click');
+    assert.deepEqual(l.calls, [{path:'/conta/endereco',body:endereco}]);
+    assert.match(l.el('#endereco-checkout-feedback').textContent, /salvo na sua conta/);
+    assert.equal(l.el('#checkout-endereco-campos').open, false);
+
+    l.el('#endereco-entrega').value = 'outro';
+    await l.el('#endereco-entrega').emit('change');
+    preencherEntrega(l, {...endereco, numero:'20'});
+    await l.el('#salvar-endereco-checkout').emit('click');
+    assert.equal(l.calls.length, 1);
+    assert.match(l.el('#endereco-checkout-feedback').textContent, /para este pedido/);
+});
+
+test('atualizar retoma a entrega preenchida, incluindo endereço alternativo sem CPF no rascunho', async () => {
+    const l = await loja();
+    l.api.navegarEtapa('entrega');
+    l.el('#endereco-entrega').value = 'outro';
+    await l.el('#endereco-entrega').emit('change');
+    preencherEntrega(l, {...endereco, numero:'21'});
+    await l.form.emit('input');
+
+    const rascunho = l.sessao.get('hkCheckoutRascunho');
+    assert.ok(!rascunho.includes(l.form.elements.cpf.value));
+    const restaurada = await loja(undefined, {sessao:l.sessao, storage:l.storage});
+    assert.equal(restaurada.api.etapa(), 'entrega');
+    assert.equal(restaurada.el('#endereco-entrega').value, 'outro');
+    assert.equal(restaurada.form.elements.numero.value, '21');
+
+    const outraConta = await loja(undefined, {sessao:l.sessao, storage:l.storage, cliente:{id:2}});
+    assert.equal(outraConta.api.etapa(), 'resumo');
+    assert.equal(outraConta.form.elements.numero.value, '');
+});
+
+test('atualizar retoma o pagamento com cotação válida e volta à entrega se o produto mudar', async () => {
+    const l = await loja();
+    preencherEntrega(l);
+    await l.calcular();
+    await l.selecionar('cotacao');
+    l.api.navegarEtapa('pagamento');
+    l.form.elements.observacao.value = 'Entregar na portaria';
+    await l.form.emit('input');
+
+    const restaurada = await loja(undefined, {sessao:l.sessao, storage:l.storage});
+    assert.equal(restaurada.api.etapa(), 'pagamento');
+    assert.equal(restaurada.el('#frete-opcoes').value, 'cotacao');
+    assert.equal(restaurada.form.elements.observacao.value, 'Entregar na portaria');
+    assert.equal(restaurada.calls.length, 0);
+
+    const sessaoVencida = new Map(l.sessao);
+    const progresso = JSON.parse(sessaoVencida.get('hkCheckoutRascunho'));
+    progresso.cotacao.opcoes[0].expiraEm = Date.now() - 1;
+    sessaoVencida.set('hkCheckoutRascunho', JSON.stringify(progresso));
+    const vencida = await loja(undefined, {sessao:sessaoVencida, storage:l.storage});
+    assert.equal(vencida.api.etapa(), 'entrega');
+    assert.match(vencida.el('#frete-feedback').textContent, /Calcule e escolha/);
+
+    const novoPeso = await loja(undefined, {sessao:l.sessao, storage:l.storage, produtos:[{...produto,pesoKg:0.5}]});
+    assert.equal(novoPeso.api.etapa(), 'entrega');
+    assert.equal(novoPeso.el('#frete-opcoes').disabled, true);
+    assert.equal(novoPeso.form.elements.numero.value, '10');
+});
+
+test('atualizar a tela de pedido criado consulta o mesmo pedido sem reenviar o checkout', async () => {
+    const l = await loja(compraOk);
+    await l.calcular(); await l.selecionar('cotacao'); await l.finalizar();
+    const recarregada = await loja(compraOk, {storage:l.storage, sessao:l.sessao, historico:l.historico});
+    assert.equal(recarregada.api.etapa(), 'acompanhamento');
+    assert.match(recarregada.el('#order-number').textContent, /#42/);
+    assert.equal(recarregada.calls.length, 1);
+    assert.match(recarregada.calls[0].path, /^\/checkout\//);
+    assert.equal(recarregada.calls[0].body, undefined);
+});
+
 test('reabrir checkout depois da compra nao exibe atalho nem faz nova compra',async()=>{
     const l=await loja(compraOk);await l.calcular();await l.selecionar('cotacao');await l.finalizar();
     assert.equal(l.sessao.has('lojaJapaoUltimoPedido'),false);
