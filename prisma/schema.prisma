@@ -147,6 +147,7 @@ model SolicitacaoPosVenda {
   resolucao String? @db.VarChar(500)
   criadoEm DateTime @default(now())
   atualizadoEm DateTime @updatedAt
+  emailRecebimento EmailPedido?
 
   @@index([pedidoId, status])
 }
@@ -175,6 +176,29 @@ model Pagamento {
   metodo    MetodoPagamento
   status    StatusPagamento @default(aprovado)
   criadoEm  DateTime        @default(now())
+  emailDevolucao EmailPedido?
+}
+
+enum EstadoEmailPedido {
+  pendente
+  enviando
+  enviado
+  falhou
+  sem_destinatario
+}
+
+model EmailPedido {
+  id Int @id @default(autoincrement())
+  solicitacaoId Int? @unique
+  solicitacao SolicitacaoPosVenda? @relation(fields: [solicitacaoId], references: [id], onDelete: Cascade)
+  pagamentoId Int? @unique
+  pagamento Pagamento? @relation(fields: [pagamentoId], references: [id], onDelete: Cascade)
+  estado EstadoEmailPedido @default(pendente)
+  tentativas Int @default(0)
+  proximaTentativaEm DateTime @default(now())
+  enviadoEm DateTime?
+
+  @@index([estado, proximaTentativaEm])
 }
 
 model SolicitacaoProduto {

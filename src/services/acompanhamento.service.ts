@@ -67,15 +67,19 @@ export async function obterAcompanhamentoPedido(pedidoId: number, clienteAutenti
 
     const pagamentoAprovado = pedido.pagamentos.find((pagamento) => pagamento.status === "aprovado" || pagamento.status === "reembolsado");
     const mercadoPago = await resumoMercadoPago(pedido.id);
+    const envioPausadoPorCancelamento = pedido.solicitacoesPosVenda.some(item => item.tipo === "cancelamento" && item.status !== "encerrada");
+    const devolucaoPixPendente = pedido.status === "cancelado" && !mercadoPago.iniciada &&
+        pagamentoAprovado?.status === "aprovado" && pagamentoAprovado.metodo === "pix" && !pagamentoAprovado.mercadoPagoId;
     const mensagemReembolso = pagamentoAprovado?.pixDevolucaoId ? "Pedido cancelado. Pix devolvido." :
         pagamentoAprovado?.status === "reembolsado" ? "Pedido cancelado. Pagamento de teste reembolsado." : null;
     const acompanhamento = {
         mercadoPago,
         pedidoId: pedido.id,
         status: pedido.status,
-        mensagem: mensagemReembolso ?? (mercadoPago.revisao
+        mensagem: mensagemReembolso ?? (devolucaoPixPendente ? "Pedido cancelado. Devolução do Pix pendente." : mercadoPago.revisao
             ? "Pagamento em revisao. Fale com a loja antes de continuar." : obterMensagemAcompanhamento(pedido.status)),
-        ...obterDadosPixManual(pagamentoAprovado || mercadoPago.iniciada ? undefined : pedido),
+        devolucaoPixPendente,
+        ...obterDadosPixManual(pagamentoAprovado || mercadoPago.iniciada ? undefined : { ...pedido, envioPausadoPorCancelamento }),
         rastreio: pedido.status === "enviado" && pedido.transportadora && pedido.codigoRastreio
             ? { transportadora: pedido.transportadora, codigo: pedido.codigoRastreio }
             : null,

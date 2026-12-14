@@ -58,7 +58,8 @@ async function loja(handler = async () => json({subtotalProdutos: 20, opcoes: [o
         Option: class extends Element { constructor(label, value) { super(); this.textContent = label; this.value = value; } },
         FormData: class { constructor(form) { this.fields = Object.fromEntries(Object.entries(form.elements).map(([k,v]) => [k, v.value])); } get(k) { return this.fields[k]; } },
         localStorage: {getItem: k => storage.get(k), setItem: (k,v) => { conferir();storage.set(k,v); }},
-        sessionStorage: {getItem: k => { conferir();return sessao.get(k); }, setItem: (k,v) => { conferir();sessao.set(k,v); },removeItem:k=>{conferir();sessao.delete(k);}}, criarQuadroPix: () => undefined, criarQuadroPagamento: () => undefined,
+        sessionStorage: {getItem: k => { conferir();return sessao.get(k); }, setItem: (k,v) => { conferir();sessao.set(k,v); },removeItem:k=>{conferir();sessao.delete(k);}}, criarQuadroPix: () => undefined,
+        criarQuadroPagamento: opcoesTeste.criarQuadroPagamento ?? (() => undefined),
         history: historico,
         setTimeout, clearTimeout, AbortController, crypto: webcrypto,
         fetch: async (path, options = {}) => {
@@ -245,6 +246,18 @@ test('atualizar a tela de pedido criado consulta o mesmo pedido sem reenviar o c
     assert.equal(recarregada.calls.length, 1);
     assert.match(recarregada.calls[0].path, /^\/checkout\//);
     assert.equal(recarregada.calls[0].body, undefined);
+});
+
+test('checkout recuperado orienta aguardar cancelamento sem oferecer pagamento', async () => {
+    const l = await loja(compraOk);
+    await l.calcular(); await l.selecionar('cotacao'); await l.finalizar();
+    const recarregada = await loja(async (path, options) => {
+        const resposta = await compraOk(path, options);
+        return json({ ...await resposta.json(), envioPausadoPorCancelamento: true });
+    }, { storage: l.storage, sessao: l.sessao, historico: l.historico,
+        criarQuadroPagamento: () => assert.fail("Não deve oferecer cobrança durante análise do cancelamento") });
+    assert.match(recarregada.el('#order-status').textContent, /Cancelamento em análise/);
+    assert.equal(recarregada.el('#order-pix').children.length, 0);
 });
 
 test('reabrir checkout depois da compra nao exibe atalho nem faz nova compra',async()=>{

@@ -367,6 +367,24 @@ Environment. Depois, entre em `/admin` com `ADMIN_EMAIL` e `ADMIN_PASSWORD`
 do serviço ou teste a loja em `/loja`. A rota `/health` continua disponível
 para a checagem do Render. Use contas e pedidos de teste nesta etapa.
 
+### Backup da prévia no Render
+
+1. **Banco.** No painel, abra `hk-nippon-store-db` → **Recovery** → **Create export**. Quando o arquivo `.dir.tar.gz` ficar disponível, baixe-o. O Render mantém essa exportação por sete dias. A recuperação para um horário específico no plano Hobby cobre os últimos três dias e cria outro banco. [Documentação de backup do PostgreSQL no Render](https://render.com/docs/postgresql-backups#logical-backups)
+2. **Fotos.** Em `hk-nippon-store-privada` → **Disk**, confira a data do último snapshot. O Render cria um por dia e mantém cada um por sete dias. A restauração do snapshot substitui o disco inteiro e perde as alterações posteriores à data escolhida. [Documentação de snapshots do Render](https://render.com/docs/disks#disk-snapshots)
+3. **Cópia fora do Render.** Guarde a exportação do banco e uma cópia de `/var/data/uploads` na mesma pasta datada e privada. Faça as duas cópias no mesmo período, de preferência sem cadastrar produtos ou trocar fotos. Use essa rotina antes de mudanças importantes e também durante a operação da loja. [Transferência de arquivos do disco](https://render.com/docs/disks#scp)
+
+Para baixar as fotos, [cadastre sua chave SSH pública no Render](https://render.com/docs/ssh#ssh-setup). Em **Connect** → **SSH** do serviço, copie o trecho `usuario@servidor` do comando exibido. No PowerShell, a partir da sua pasta privada de backups, rode:
+
+```powershell
+$destino = New-Item -ItemType Directory -Path ("render-" + (Get-Date -Format "yyyy-MM-dd-HHmmss"))
+$renderSsh = "usuario@servidor"
+scp.exe -s -r "${renderSsh}:/var/data/uploads" $destino.FullName
+```
+
+Substitua `usuario@servidor` pelo endereço copiado. Ao terminar, confira se as fotos abrem na pasta `uploads` criada localmente e guarde o arquivo do banco na pasta datada. Essa pasta contém dados de clientes e deve ficar fora do Git.
+
+Para ensaiar a recuperação, extraia o arquivo do banco e restaure a pasta que contém `toc.dat` com `pg_restore` do PostgreSQL 16 em um banco local vazio. Em uma instância local de teste, aponte `DATABASE_URL` para esse banco e `UPLOADS_DIR` para a cópia das fotos. Confira se consegue entrar no admin, se um pedido e seu pagamento aparecem, e se a foto do produto abre. Use a configuração local de teste para evitar envios ou cobranças reais. [Restauração de uma exportação do Render](https://render.com/docs/postgresql-backups#restoring-from-a-logical-backup)
+
 ### Privacidade e informacoes ao consumidor
 
 - As paginas `/loja/privacidade` e `/loja/atendimento` mostram uso dos dados,
@@ -1731,6 +1749,15 @@ Conferencia antes de usar com clientes:
 
 Testes automatizados usam remetente simulado e banco temporario; nao enviam e-mails reais.
 Referencias: [SMTP do Nodemailer](https://nodemailer.com/smtp) e [recuperacao de senha da OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html).
+
+### Avisos de pós-venda por e-mail
+
+- O cliente recebe um aviso quando a loja registra uma nova solicitação sobre o pedido e outro quando o admin registra a devolução integral do Pix. O link vai para o acompanhamento, que exige login.
+- O acompanhamento mostra a resposta da loja e diferencia a devolução pendente da devolução confirmada. Encerrar o atendimento registra a resposta. O cancelamento e a devolução são ações do pedido.
+- Enquanto o cancelamento está em análise, o cliente acompanha a solicitação sem uma nova oferta de pagamento. Um pedido cancelado com Pix ainda aprovado fica na fila **Cancelamento / devolução** do admin até o registro da devolução.
+- No admin, a aba **Visão geral** mostra o estado do e-mail de recebimento. A aba **Pagamento** mostra o estado do e-mail de devolução. Reabra os detalhes para consultar a situação mais recente.
+- A fila reaproveita o SMTP da loja e tenta novamente quando o envio falha, até três tentativas. Sem e-mail de conta, use o canal de atendimento. Os avisos começam a partir de novos registros depois da atualização.
+- A migration `20261213170000_emails_pos_venda` cria a fila. Antes de iniciar esta versão no PC, rode `npm run db:generate` e `npm run db:deploy`. O deploy do Render já aplica as migrations.
 
 ### Dependencias do Prisma e verificacao de deploy
 

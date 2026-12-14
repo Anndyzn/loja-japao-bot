@@ -45,16 +45,17 @@ async function listarPedidos() {
         const status = document.createElement("span"); status.className = "order-status";
         const estados = {pendente:"Aguardando pagamento", pago:"Em preparação", enviado:"Enviado", cancelado:"Cancelado"};
         status.dataset.status = Object.hasOwn(estados, pedido.status) ? pedido.status : "outro";
-        status.textContent = estados[pedido.status] || "Em acompanhamento";
+        status.textContent = pedido.cancelamentoEmAnalise ? "Cancelamento em análise" : estados[pedido.status] || "Em acompanhamento";
         cabecalho.append(titulo, status);
         const rodape = document.createElement("div"); rodape.className = "account-order-footer";
         const valor = document.createElement("div");
         const rotulo = document.createElement("span"); rotulo.textContent = "Total do pedido";
         const total = document.createElement("strong"); total.textContent = Number(pedido.total).toLocaleString("pt-BR", {style:"currency",currency:"BRL"});
         valor.append(rotulo, total);
-        const link = document.createElement("a"); link.className = pedido.status === "pendente" ? "hero-button" : "ghost-link";
+        const oferecePagamento = pedido.status === "pendente" && !pedido.cancelamentoEmAnalise;
+        const link = document.createElement("a"); link.className = oferecePagamento ? "hero-button" : "ghost-link";
         link.href = "/loja/acompanhamento?pedido=" + pedido.id;
-        link.textContent = pedido.status === "pendente" ? "Ver pagamento e pedido" : "Ver pedido";
+        link.textContent = oferecePagamento ? "Ver pagamento e pedido" : "Ver pedido";
         link.setAttribute("aria-label", link.textContent + " #" + pedido.id);
         rodape.append(valor, link); card.append(cabecalho, rodape); lista.append(card);
     }

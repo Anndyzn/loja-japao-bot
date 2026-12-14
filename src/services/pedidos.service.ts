@@ -5,7 +5,7 @@ import { prisma } from "../lib/prisma.js";
 import { validarCotacaoFrete, ErroFrete } from "./fretes.service.js";
 import { bloquearPedido, bloquearProduto } from "../utils/bloqueios.js";
 import { normalizarTelefoneCliente, telefonePertenceAOutroCliente } from "../utils/telefone-cliente.js";
-import { obterPrazoPixManual } from "./pix.service.js";
+import { obterPrazoPixManual, selecionarPixManualAprovado } from "./pix.service.js";
 
 export type { StatusPedido } from "../../generated/prisma/client.js";
 
@@ -77,6 +77,7 @@ export type PedidoResposta = {
     pagamentoMercadoPagoIniciado?: boolean;
     pagamentoMercadoPagoEmRevisao?: boolean;
     pixManualReembolsado?: boolean;
+    devolucaoPixPendente?: boolean;
     posVendaPendente?: boolean;
     envioPausadoPorCancelamento?: boolean;
     observacao?: string;
@@ -103,6 +104,7 @@ type PedidoComItens = {
     status: StatusPedido;
     cobrancaMercadoPago?: { revisao: boolean } | null;
     _count?: { pagamentos: number };
+    pagamentos?: Array<{ id: number }>;
     solicitacoesPosVenda?: Array<{ tipo: string }>;
     observacao: string | null;
     entregaCpf: string | null;
@@ -272,6 +274,9 @@ function formatarPedido(pedido: PedidoComItens): PedidoResposta {
             pagamentoMercadoPagoEmRevisao: pedido.cobrancaMercadoPago?.revisao ?? false
         } : {}),
         ...(pedido._count !== undefined ? { pixManualReembolsado: pedido._count.pagamentos > 0 } : {}),
+        ...(pedido.pagamentos ? {
+            devolucaoPixPendente: pedido.status === "cancelado" && pedido.cobrancaMercadoPago === null && pedido.pagamentos.length > 0
+        } : {}),
         ...(pedido.solicitacoesPosVenda !== undefined ? {
             posVendaPendente: pedido.solicitacoesPosVenda.length > 0,
             envioPausadoPorCancelamento: envioPausadoPorCancelamento(pedido)
@@ -407,6 +412,7 @@ const includeItensPedido = {
 
 const includePedidoCompleto = {
     ...includeItensPedido,
+    pagamentos: selecionarPixManualAprovado,
     historico: {
         orderBy: {
             criadoEm: "asc"
@@ -466,6 +472,7 @@ export async function obterPedidosFiltrados(filtros: FiltrosPedidos) {
     const opcoesConsulta = {
         include: {
             ...includeItensPedido,
+            pagamentos: selecionarPixManualAprovado,
             _count: {
                 select: { pagamentos: { where: { status: "reembolsado", pixDevolucaoId: { not: null } } } }
             }

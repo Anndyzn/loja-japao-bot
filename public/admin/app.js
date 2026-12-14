@@ -635,11 +635,12 @@ function atualizarContextoFiltroSolicitacoes() {
 }
 
 function pedidoPrecisaAcao(pedido) {
-    return Boolean(pedido.posVendaPendente) || pedido.status === "pendente" || (pedido.status === "pago" && !pedido.pagamentoMercadoPagoIniciado);
+    return Boolean(pedido.posVendaPendente || pedido.devolucaoPixPendente) ||
+        pedido.status === "pendente" || (pedido.status === "pago" && !pedido.pagamentoMercadoPagoIniciado);
 }
 
 function obterTipoAcaoPedido(pedido) {
-    if (pedido.posVendaPendente) return "pos_venda";
+    if (pedido.posVendaPendente || pedido.devolucaoPixPendente) return "pos_venda";
     if (pedido.status === "pendente") {
         return "pix";
     }
@@ -656,7 +657,7 @@ function obterTipoAcaoPedido(pedido) {
 }
 
 function obterPrioridadeAcaoPedido(pedido) {
-    if (pedido.posVendaPendente) return 0;
+    if (pedido.posVendaPendente || pedido.devolucaoPixPendente) return 0;
     if (pedido.status === "pendente") {
         return Date.now() - new Date(pedido.criadoEm).getTime() >= 86400000 ? 1 : 4;
     }
@@ -1397,7 +1398,7 @@ function criarLinhaPedidoAcaoDashboard(pedido) {
     info.append(titulo, acao, detalhe);
 
     const botao = criarBotao("Abrir");
-    botao.addEventListener("click", () => abrirModalPedido(pedido.id));
+    botao.addEventListener("click", () => abrirModalPedido(pedido.id, pedido.devolucaoPixPendente ? { foco: "devolucao" } : {}));
 
     linha.append(info, botao);
 
@@ -1465,7 +1466,7 @@ async function irParaPedidosComAcaoDashboard() {
     pedidoFiltrosForm.reset();
     pedidoClienteFiltro = null;
     pedidoStatusFiltro.value = "";
-    pedidoCicloFiltro.value = "ativos";
+    pedidoCicloFiltro.value = "todos";
     pedidoPrecisaAcaoFiltro.checked = true;
     pedidoAcaoFiltro.value = "";
     await carregarView();
@@ -2974,10 +2975,25 @@ function criarHistoricoPedido(pedido) {
     return secao;
 }
 
+function criarEstadoEmailPedido(email, assunto) {
+    const estados = {
+        pendente: "aguardando envio",
+        enviando: "em envio",
+        enviado: "enviado",
+        falhou: "falhou. Avise o cliente pelo atendimento.",
+        sem_destinatario: "cliente sem e-mail de conta. Avise pelo atendimento.",
+        sem_configuracao: "aguardando configuração do e-mail da loja"
+    };
+    const linha = document.createElement("small");
+    linha.textContent = assunto + " — " + (estados[email.estado] ?? "status indisponível");
+    if (email.enviadoEm) linha.textContent += " em " + formatarData(email.enviadoEm);
+    return linha;
+}
+
 function criarSecaoPosVendaPedido(pedido, solicitacoes) {
-    const secao = criarSecaoPedido("Cancelamento e devolucao");
+    const secao = criarSecaoPedido("Cancelamento e devolução");
     const aviso = document.createElement("p");
-    aviso.textContent = "Atender a solicitacao nao cancela o pedido nem reembolsa o pagamento. Confira o Mercado Pago e registre a solucao antes de encerrar.";
+    aviso.textContent = "Registre a resposta ao cliente antes de encerrar o atendimento. Para cancelar um pedido pago por Pix manual e registrar a devolução, abra a aba Pagamento.";
     secao.append(aviso);
     if (!solicitacoes.length) {
         const vazio = document.createElement("p");
@@ -2996,6 +3012,7 @@ function criarSecaoPosVendaPedido(pedido, solicitacoes) {
         const mensagem = document.createElement("p");
         mensagem.textContent = item.descricao || "Cliente nao informou detalhes.";
         bloco.append(titulo, data, mensagem);
+        if (item.emailRecebimento) bloco.append(criarEstadoEmailPedido(item.emailRecebimento, "E-mail de recebimento"));
         if (item.resolucao) {
             const resposta = document.createElement("p");
             resposta.textContent = "Resposta registrada: " + item.resolucao;
@@ -3029,7 +3046,8 @@ function criarSecaoPosVendaPedido(pedido, solicitacoes) {
             resolucao.placeholder = "Explique a solucao para o cliente (minimo 10 caracteres)";
             resolucao.maxLength = 500;
             resolucao.rows = 3;
-            const encerrar = criarBotao("Encerrar atendimento");
+            const encerrar = criarBotao(item.tipo === "cancelamento" && pedido.status === "pago" && pedido.envioPausadoPorCancelamento
+                ? "Encerrar e liberar envio" : "Encerrar atendimento");
             encerrar.addEventListener("click", () => atualizar("encerrada", resolucao.value.trim()));
             acoes.append(encerrar);
             if (item.tipo === "cancelamento" && pedido.status === "pago" && pedido.pagamentoMercadoPagoIniciado &&
@@ -3248,13 +3266,40 @@ function renderizarDetalhesPedido(pedido, cliente, pagamentos, solicitacoesPosVe
                 criarDetalhePedido("ID da devolução", pagamento.pixDevolucaoId)
             );
         }
+        if (pagamento.emailDevolucao) registro.append(criarEstadoEmailPedido(pagamento.emailDevolucao, "E-mail de devolução do Pix"));
         financeiro.append(registro);
     }
     const [pagamento] = pagamentos;
+    const temPixManualAprovado = !pedido.pagamentoMercadoPagoIniciado && pagamentos.length === 1 &&
+        pagamento.metodo === "pix" && pagamento.status === "aprovado" && !pagamento.origemMercadoPago;
     const podeRegistrarDevolucaoPix = pedido.status === "cancelado" && !pedido.pagamentoMercadoPagoIniciado &&
-        (!pagamento || (pagamentos.length === 1 && pagamento.metodo === "pix" && pagamento.status === "aprovado"));
+        (!pagamento || temPixManualAprovado);
     const formularioDevolucao = podeRegistrarDevolucaoPix ? criarFormularioDevolucaoPix(pedido, pagamento) : null;
-    if (formularioDevolucao) financeiro.append(formularioDevolucao);
+    if (formularioDevolucao) {
+        formularioDevolucao.open = Boolean(pagamento);
+        financeiro.append(formularioDevolucao);
+    } else if (pedido.devolucaoPixPendente) {
+        const aviso = document.createElement("p");
+        aviso.textContent = "Confira os pagamentos registrados neste pedido antes de concluir a devolução do Pix.";
+        financeiro.append(aviso);
+    } else if (pedido.status === "pago" && temPixManualAprovado) {
+        const aviso = document.createElement("p");
+        aviso.textContent = "Cancele o pedido para liberar o registro da devolução. A devolução do dinheiro é feita no seu banco.";
+        const cancelar = criarBotao("Cancelar pedido para registrar devolução", "danger-button");
+        const feedback = document.createElement("p");
+        feedback.setAttribute("role", "status");
+        cancelar.addEventListener("click", async () => {
+            const consulta = consultaPedidoAtual;
+            const cancelado = await atualizarStatusPedido(pedido.id, "cancelado", financeiro, false, feedback);
+            if (!cancelado || !pedidoModal.open || consulta !== consultaPedidoAtual) return;
+            abaPedidoAtual = "pagamento";
+            await carregarDetalhesPedidoNoModal(pedido.id, consulta);
+            if (consulta === consultaPedidoAtual) {
+                focarSecaoPedidoModal(pedidoConteudo.querySelector(".pedido-devolucao-pix"));
+            }
+        });
+        financeiro.append(aviso, cancelar, feedback);
+    }
     if (pedido.status === "pendente" && pedido.pagamentoMercadoPagoIniciado) {
         const aviso = document.createElement("p");
         aviso.textContent = pedido.pagamentoMercadoPagoEmRevisao
@@ -3317,7 +3362,8 @@ function renderizarDetalhesPedido(pedido, cliente, pagamentos, solicitacoesPosVe
         observacao.append(texto);
         secoesGerais.push(observacao);
     }
-    if (solicitacoesPosVenda.length) secoesGerais.push(criarSecaoPosVendaPedido(pedido, solicitacoesPosVenda));
+    const secaoPosVenda = solicitacoesPosVenda.length ? criarSecaoPosVendaPedido(pedido, solicitacoesPosVenda) : null;
+    if (secaoPosVenda) secoesGerais.push(secaoPosVenda);
 
     const abas = criarAbasPedido([
         { id: "visao-geral", titulo: "Visão geral", conteudo: secoesGerais },
@@ -3337,7 +3383,10 @@ function renderizarDetalhesPedido(pedido, cliente, pagamentos, solicitacoesPosVe
         });
     } else if (pedido.envioPausadoPorCancelamento) {
         atalho = criarBotao("Atender cancelamento");
-        atalho.addEventListener("click", () => abas.selecionar("visao-geral", true));
+        atalho.addEventListener("click", () => {
+            abas.selecionar("visao-geral");
+            focarSecaoPedidoModal(secaoPosVenda);
+        });
     } else if (pedido.status === "pendente") {
         atalho = criarBotao("Ver pagamento");
         atalho.addEventListener("click", () => abas.selecionar("pagamento", true));
@@ -3391,7 +3440,7 @@ function focarSecaoPedidoModal(secao) {
 
 async function abrirModalPedido(pedidoId, opcoes = {}) {
     const consulta = ++consultaPedidoAtual;
-    abaPedidoAtual = opcoes.foco === "rastreio" ? "envio" : "visao-geral";
+    abaPedidoAtual = opcoes.foco === "devolucao" ? "pagamento" : opcoes.foco === "rastreio" ? "envio" : "visao-geral";
     pedidoTitulo.textContent = 'Pedido #' + pedidoId;
     pedidoConteudo.replaceChildren();
     travarScrollPagina();
@@ -3463,6 +3512,9 @@ function tempoEsperaPagamento(pedido, agora = Date.now()) {
 }
 
 function obterProximaAcaoPedido(pedido) {
+    if (pedido.devolucaoPixPendente) {
+        return { texto: "Devolução do Pix pendente", detalhe: "Abra Pagamento para registrar a devolução.", status: "pendente", prioridade: "pix" };
+    }
     if (pedido.envioPausadoPorCancelamento) {
         return { texto: "Envio pausado", detalhe: "Atenda ao pedido de cancelamento antes de postar.", status: "pendente", prioridade: "pix" };
     }
@@ -3565,7 +3617,7 @@ function criarLinhaPedido(pedido) {
     }
 
     const detalhes = criarBotao("Detalhes", "small-button");
-    detalhes.addEventListener("click", () => abrirModalPedido(pedido.id));
+    detalhes.addEventListener("click", () => abrirModalPedido(pedido.id, pedido.devolucaoPixPendente ? { foco: "devolucao" } : {}));
     actions.append(detalhes);
 
     function adicionarAcao(texto, status, classe = "small-button") {
@@ -3789,7 +3841,7 @@ async function consultarPagamentoMercadoPago(pedidoId, botao) {
     }
 }
 
-async function atualizarStatusPedido(pedidoId, status, actions, pagamentoMercadoPagoIniciado = false) {
+async function atualizarStatusPedido(pedidoId, status, actions, pagamentoMercadoPagoIniciado = false, feedback = appFeedback) {
     if (actions.dataset.atualizando === "true") return;
 
     if (status === "cancelado") {
@@ -3804,7 +3856,7 @@ async function atualizarStatusPedido(pedidoId, status, actions, pagamentoMercado
     actions.dataset.atualizando = "true";
     const botoes = actions.querySelectorAll("button");
     botoes.forEach(botao => { botao.disabled = true; });
-    setFeedback(appFeedback, "Atualizando pedido...");
+    setFeedback(feedback, "Atualizando pedido...");
 
     try {
         if (status === "cancelado" && pagamentoMercadoPagoIniciado) {
@@ -3816,7 +3868,7 @@ async function atualizarStatusPedido(pedidoId, status, actions, pagamentoMercado
             });
         }
     } catch (erro) {
-        setFeedback(appFeedback, "Não foi possível atualizar o pedido: " + erro.message, "error");
+        setFeedback(feedback, "Não foi possível atualizar o pedido: " + erro.message, "error");
         actions.dataset.atualizando = "false";
         botoes.forEach(botao => { botao.disabled = false; });
         return;
@@ -3829,6 +3881,7 @@ async function atualizarStatusPedido(pedidoId, status, actions, pagamentoMercado
         // O status foi salvo: mantém as ações antigas bloqueadas até recarregar.
         setFeedback(appFeedback, "Status salvo, mas não foi possível recarregar a lista. Clique em Atualizar.", "error");
     }
+    return true;
 }
 
 function criarLinhaPagamento(pagamento) {
@@ -4972,6 +5025,7 @@ pedidoCicloFiltro.addEventListener("change", async () => {
 pedidoPrecisaAcaoFiltro.addEventListener("change", async () => {
     if (pedidoPrecisaAcaoFiltro.checked) {
         pedidoStatusFiltro.value = "";
+        pedidoCicloFiltro.value = "todos";
     } else {
         pedidoAcaoFiltro.value = "";
     }

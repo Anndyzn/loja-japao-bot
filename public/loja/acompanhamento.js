@@ -199,7 +199,11 @@ function criarProximaOrientacao(pedido, cancelamentoEmAberto) {
     const descricao = document.createElement("p");
     if (cancelamentoEmAberto) {
         titulo.textContent = "Aguardando a loja";
-        descricao.textContent = "A loja vai analisar seu pedido. Acompanhe a resposta aqui.";
+        descricao.textContent = pedido.status === "pendente"
+            ? "Aguarde a resposta da loja antes de pagar. Se já pagou, acompanhe a confirmação aqui."
+            : "A loja vai analisar seu pedido. Acompanhe a resposta aqui.";
+    } else if (pedido.devolucaoPixPendente) {
+        descricao.textContent = "Acompanhe aqui a confirmação da devolução do Pix pela loja.";
     } else if (pedido.status === "cancelado") {
         descricao.textContent = "Se precisar de ajuda, envie uma solicitação nesta página.";
     } else if (pedido.status === "pago") {
@@ -361,6 +365,7 @@ function renderizarPedido(pedido) {
     const rotuloPagamento = document.createElement("p"); rotuloPagamento.className = "eyebrow"; rotuloPagamento.textContent = "Pagamento";
     const tituloPagamento = document.createElement("h3");
     tituloPagamento.textContent = pedido.pagamento.status === "reembolsado" ? "Pagamento reembolsado" :
+        pedido.devolucaoPixPendente ? "Devolução do Pix pendente" :
         pedido.pagamento.status === "aprovado" ? "Pagamento confirmado" : pedidoCancelado ? "Pedido cancelado" : "Aguardando confirmação";
     const metodoPagamento = document.createElement("p");
     metodoPagamento.textContent = pedido.pagamento.metodo ? "Forma de pagamento: " + pedido.pagamento.metodo : pedidoCancelado ? "Consulte a loja se precisar de ajuda com o pagamento." : "A loja confirmará o recebimento do pagamento.";
@@ -385,11 +390,11 @@ function renderizarPedido(pedido) {
     itensLista.replaceChildren(...pedido.itens.map(criarItemPedido));
 
     itens.append(itensTitulo, itensLista);
-    const quadroPix = criarQuadroPagamento(pedido);
+    const quadroPix = cancelamentoEmAberto ? null : criarQuadroPagamento(pedido);
     let painelProximo = null;
     if (quadroPix) {
         quadroPix.classList.add("tracking-pix");
-        if (pedido.status === "pendente" && !cancelamentoEmAberto) painelProximo = quadroPix;
+        if (pedido.status === "pendente") painelProximo = quadroPix;
         else detalhes.append(quadroPix);
     }
     else detalhes.append(pagamento);

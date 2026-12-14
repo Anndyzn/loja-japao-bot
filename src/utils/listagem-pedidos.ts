@@ -4,7 +4,7 @@ import { paginarLista } from "./paginacao.js";
 export type AcaoPedido = "pix" | "rastreio" | "envio" | "pos_venda";
 
 export function obterAcaoPedido(pedido: PedidoResposta): AcaoPedido | undefined {
-    if (pedido.posVendaPendente) return "pos_venda";
+    if (pedido.posVendaPendente || pedido.devolucaoPixPendente) return "pos_venda";
     if (pedido.status === "pendente") return "pix";
     if (pedido.status !== "pago") return undefined;
     if (pedido.pagamentoMercadoPagoIniciado) return undefined;

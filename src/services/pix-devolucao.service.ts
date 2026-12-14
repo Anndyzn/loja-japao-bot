@@ -57,7 +57,8 @@ export async function registrarDevolucaoPix(
                 }
             }
 
-            const devolucao = { pixEndToEndId, pixDevolucaoId, pixDevolucaoRegistradaEm: new Date(), status: "reembolsado" as const };
+            const devolucao = { pixEndToEndId, pixDevolucaoId, pixDevolucaoRegistradaEm: new Date(), status: "reembolsado" as const,
+                emailDevolucao: { create: {} } };
             if (pagamento) {
                 await tx.pagamento.update({ where: { id: pagamento.id }, data: devolucao });
             } else {

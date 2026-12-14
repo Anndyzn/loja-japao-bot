@@ -564,9 +564,10 @@ function renderizarPedidoCriado(pedido) {
     checkoutTotal.textContent = formatarMoeda(pedido.total);
     paymentTotal.textContent = formatarMoeda(pedido.total);
     orderNumber.textContent = `Pedido #${pedido.id}`;
-    const status = pedido.status === "pendente" ? "Aguardando pagamento" : pedido.status;
+    const status = pedido.envioPausadoPorCancelamento ? "Cancelamento em análise" :
+        pedido.status === "pendente" ? "Aguardando pagamento" : pedido.status;
     orderStatus.textContent = `${status} - produtos ${formatarMoeda(pedido.subtotalProdutos)} + frete ${formatarMoeda(pedido.freteValor)} = ${formatarMoeda(pedido.total)}. ${pedido.freteTransportadora} / ${pedido.freteServico}: ${pedido.fretePrazoDias} dias uteis apos postagem.${pedido.freteAmbiente === "sandbox" ? " SIMULACAO DE FRETE." : ""}`;
-    const quadroPix = criarQuadroPagamento(pedido);
+    const quadroPix = pedido.envioPausadoPorCancelamento ? null : criarQuadroPagamento(pedido);
     document.querySelector("#order-pix").replaceChildren(...(quadroPix ? [quadroPix] : []));
     trackingLink.href = `/loja/acompanhamento?pedido=${pedido.id}`;
     trackingLink.textContent = `Acompanhar pedido #${pedido.id}`;
@@ -635,7 +636,9 @@ function concluirPedidoCheckout(pedido) {
     renderizarCarrinho();
     checkoutForm.reset();
     mostrarPedidoCheckout(pedido);
-    setFeedback(`Pedido ${pedido.id} ${pedido.reutilizado ? "recuperado" : "criado"}. ${pedido.status === "pendente" ? "Aguardando pagamento. Confira as instrucoes abaixo." : "Confira o status atualizado no acompanhamento."}` +
+    const mensagem = pedido.envioPausadoPorCancelamento ? "Acompanhe a solicitação de cancelamento antes de pagar." :
+        pedido.status === "pendente" ? "Aguardando pagamento. Confira as instrucoes abaixo." : "Confira o status atualizado no acompanhamento.";
+    setFeedback(`Pedido ${pedido.id} ${pedido.reutilizado ? "recuperado" : "criado"}. ${mensagem}` +
         (!carrinhoSalvo ? " Anote o numero do pedido: o navegador nao conseguiu atualizar o carrinho. Nao refaca a compra." : ""), "success");
     if (carrinhoSalvo) tentativaCheckout.concluir();
 }

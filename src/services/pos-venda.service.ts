@@ -1,5 +1,6 @@
 import { prisma } from "../lib/prisma.js";
 import { bloquearPedido } from "../utils/bloqueios.js";
+import { resumirEmailPedido, selecaoEstadoEmailPedido } from "./email-pedido.service.js";
 
 export class ErroPosVenda extends Error {
     constructor(message: string, public status = 400) { super(message); }
@@ -30,7 +31,9 @@ export async function solicitarPosVenda(pedidoId: number, clienteId: number, tip
         if (tipo === "devolucao" && pedido.status !== "enviado") {
             throw new ErroPosVenda("Para desistir antes do envio, solicite o cancelamento.", 409);
         }
-        const solicitacao = await tx.solicitacaoPosVenda.create({ data: { pedidoId, tipo, descricao: texto } });
+        const solicitacao = await tx.solicitacaoPosVenda.create({
+            data: { pedidoId, tipo, descricao: texto, emailRecebimento: { create: {} } }
+        });
         return { solicitacao, criadoAgora: true };
     });
 }
@@ -38,7 +41,13 @@ export async function solicitarPosVenda(pedidoId: number, clienteId: number, tip
 export async function listarPosVenda(pedidoId: number) {
     const pedido = await prisma.pedido.findUnique({ where: { id: pedidoId }, select: { id: true } });
     if (!pedido) throw new ErroPosVenda("Pedido nao encontrado.", 404);
-    return prisma.solicitacaoPosVenda.findMany({ where: { pedidoId }, orderBy: { id: "desc" } });
+    const solicitacoes = await prisma.solicitacaoPosVenda.findMany({
+        where: { pedidoId }, orderBy: { id: "desc" },
+        include: { emailRecebimento: { select: selecaoEstadoEmailPedido } }
+    });
+    return solicitacoes.map(({ emailRecebimento, ...solicitacao }) => ({
+        ...solicitacao, emailRecebimento: emailRecebimento ? resumirEmailPedido(emailRecebimento) : null
+    }));
 }
 
 export async function atualizarPosVenda(pedidoId: number, solicitacaoId: number, status: unknown, resolucao: unknown) {

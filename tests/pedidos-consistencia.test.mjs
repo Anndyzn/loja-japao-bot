@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test, after, mock } from 'node:test';
 import assert from 'node:assert/strict';
+import nodemailer from 'nodemailer';
 const nome=process.env.CONSISTENCIA_DATABASE_NAME;
 if(!/^loja_japao_test_[a-f0-9]{32}$/.test(nome??'') || new URL(process.env.DATABASE_URL).pathname!=='/'+nome) {
     throw Error('Execute npm run test:consistencia para usar um banco temporario isolado.');
@@ -14,6 +15,9 @@ const {prisma}=await import('../src/lib/prisma.ts');
 const {criarPedido:criarPedidoReal,atualizarStatusPedidoPorId:status,atualizarRastreioPedidoPorId:rastreio,obterPedidoPorId}=await import('../src/services/pedidos.service.ts');
 const {solicitarPosVenda,atualizarPosVenda}=await import('../src/services/pos-venda.service.ts');
 const {obterAcompanhamentoPedido}=await import('../src/services/acompanhamento.service.ts');
+const {obterResumoDashboard}=await import('../src/services/dashboard.service.ts');
+const {processarEmailsPedido}=await import('../src/services/email-pedido.service.ts');
+const {registrarDevolucaoPix}=await import('../src/services/pix-devolucao.service.ts');
 const {criarPagamento}=await import('../src/services/pagamentos.service.ts');
 const idPixTeste=()=> 'E00000000202611291000'+randomUUID().slice(-11);
 const pagar=(pedidoId,metodo)=>criarPagamento(pedidoId,metodo,idPixTeste());
@@ -33,6 +37,62 @@ async function criar(p,quantidade=1){return criarPedido(cliente.id,[{produtoId:p
 async function fixture(){const p=await produto();const result=await criar(p);assert.ok(result.pedido);return {p,id:result.pedido.id};}
 async function estoque(p){return (await prisma.produto.findUniqueOrThrow({where:{id:p.id}})).estoque;}
 async function estado(id){return prisma.pedido.findUniqueOrThrow({where:{id},include:{pagamentos:true,historico:true}});}
+
+test('pós-venda avisa sobre a solicitação e o Pix devolvido, com nova tentativa quando o SMTP falha', async (t) => {
+    const email = 'posvenda@example.com';
+    const conta = await prisma.contaCliente.create({ data: { email, cliente: { create: {
+        nome: 'Cliente de teste de avisos', telefone: '11999998888', endereco: 'Rua teste', cep: '01001000',
+        numero: '1', bairro: 'Centro', cidade: 'São Paulo', estado: 'SP'
+    } } } });
+    const p = await produto();
+    const { pedido } = await criarPedido(conta.clienteId, [{ produtoId: p.id, quantidade: 1 }], undefined);
+    const { solicitacao } = await solicitarPosVenda(pedido.id, conta.clienteId, 'cancelamento', 'Teste de e-mail');
+    assert.equal((await solicitarPosVenda(pedido.id, conta.clienteId, 'cancelamento', 'Teste de e-mail')).criadoAgora, false);
+    const { pagamento } = await pagar(pedido.id, 'pix');
+    assert.ok((await status(pedido.id, 'cancelado')).pedido);
+    await atualizarPosVenda(pedido.id, solicitacao.id, 'encerrada', 'Cancelamento confirmado pela loja.');
+    assert.equal((await obterAcompanhamentoPedido(pedido.id, conta.clienteId)).acompanhamento.devolucaoPixPendente, true);
+    const fila = await obterResumoDashboard();
+    assert.equal(fila.pedidos.acoes.pos_venda, 1);
+    assert.equal(fila.pedidosComAcao.find(item => item.id === pedido.id)?.devolucaoPixPendente, true);
+    const devolucao = { pixEndToEndId: pagamento.pixEndToEndId, pixDevolucaoId: 'D' + idPixTeste().slice(1), valor: pagamento.valor.toFixed(2) };
+    await registrarDevolucaoPix(pedido.id, devolucao);
+    assert.equal((await registrarDevolucaoPix(pedido.id, devolucao)).jaRegistrada, true);
+    assert.equal((await obterAcompanhamentoPedido(pedido.id, conta.clienteId)).acompanhamento.mensagem, 'Pedido cancelado. Pix devolvido.');
+    assert.equal((await obterResumoDashboard()).pedidos.acoes.pos_venda, 0);
+
+    const mensagens = [];
+    let falharRecebimento = true;
+    t.mock.method(nodemailer, 'createTransport', () => ({ async sendMail(mensagem) {
+        assert.equal(mensagem.to.address, email);
+        if (falharRecebimento && mensagem.subject.startsWith('Solicitação')) {
+            falharRecebimento = false;
+            throw Error('SMTP simulado indisponível');
+        }
+        mensagens.push(mensagem);
+        return { accepted: [email] };
+    } }));
+    const config = { host: 'smtp.example.com', port: 587, user: 'loja@example.com', password: 'teste',
+        remetente: 'loja@example.com', origem: 'https://loja.example' };
+    await Promise.all([processarEmailsPedido(config), processarEmailsPedido(config)]);
+    assert.equal(mensagens.length, 1);
+    assert.match(mensagens[0].subject, /Pix devolvido/);
+    assert.equal((await prisma.emailPedido.findUniqueOrThrow({ where: { pagamentoId: pagamento.id } })).estado, 'enviado');
+    const recebimento = await prisma.emailPedido.findUniqueOrThrow({ where: { solicitacaoId: solicitacao.id } });
+    assert.equal(recebimento.estado, 'pendente');
+    assert.equal(recebimento.tentativas, 1);
+    assert.ok(recebimento.proximaTentativaEm > new Date());
+    await prisma.emailPedido.update({ where: { id: recebimento.id }, data: { proximaTentativaEm: new Date(0) } });
+    await processarEmailsPedido(config);
+    await processarEmailsPedido(config);
+    assert.equal(mensagens.length, 2);
+    assert.match(mensagens[1].subject, /Solicitação recebida/);
+    for (const mensagem of mensagens) {
+        assert.ok(mensagem.text.includes('https://loja.example/loja/acompanhamento?pedido=' + pedido.id));
+        assert.ok(!mensagem.text.includes(pagamento.pixEndToEndId));
+    }
+    assert.equal((await prisma.emailPedido.findUniqueOrThrow({ where: { solicitacaoId: solicitacao.id } })).estado, 'enviado');
+});
 
 test('seed de producao sem arquivo .env cria apenas o admin e preserva a senha ao repetir', async t => {
     const pastaSemEnv = await mkdtemp(join(tmpdir(), 'loja-seed-'));
@@ -574,12 +634,15 @@ test('contas de clientes e checkout autenticado via HTTP', async t => {
             assert.equal((await devolver(pago.id,{...dadosDevolucao,pixEndToEndId:idPixTeste()})).status,409);
             const listarCancelado=async()=> (await request('/pedidos?status=cancelado&busca=%23'+pago.id,{admin:true})).body;
             assert.equal((await listarCancelado()).dados.find(item=>item.id===pago.id)?.pixManualReembolsado,false);
+            const listarPosVenda=async()=> (await request('/pedidos?acao=pos_venda&precisaAcao=true&busca=%23'+pago.id,{admin:true})).body;
+            assert.equal((await listarPosVenda()).dados.find(item=>item.id===pago.id)?.devolucaoPixPendente,true);
             assert.equal((await devolver(pago.id,dadosDevolucao)).status,201);
             assert.equal((await devolver(pago.id,dadosDevolucao)).status,200);
             const listaAtualizada=await listarCancelado();
             const pedidoNaLista=listaAtualizada.dados.find(item=>item.id===pago.id);
             assert.equal(pedidoNaLista?.status,'cancelado');
             assert.equal(pedidoNaLista.pixManualReembolsado,true);
+            assert.equal((await listarPosVenda()).dados.some(item=>item.id===pago.id),false);
             assert.ok(!JSON.stringify(pedidoNaLista).includes(dadosDevolucao.pixDevolucaoId));
             const detalhes=(await request('/pagamentos/pedido/'+pago.id,{admin:true})).body;
             assert.equal(detalhes[0].status,'reembolsado');
@@ -1228,6 +1291,9 @@ test('MP cria uma tentativa por pedido, soma frete e protege dono, Pix manual e 
     try {
         const {id,p}=await fixture();
         await assert.rejects(iniciarPagamentoMp(id,cliente.id+100000),/nao encontrado/);
+        const cancelamento = await solicitarPosVenda(id, cliente.id, 'cancelamento', 'Teste de cancelamento');
+        await assert.rejects(iniciarPagamentoMp(id,cliente.id), /antes de pagar/);
+        await atualizarPosVenda(id, cancelamento.solicitacao.id, 'encerrada', 'Cliente decidiu continuar com o pedido.');
         assert.equal(mp.chamadas.length,0);
         const respostas=await Promise.all([iniciarPagamentoMp(id,cliente.id),iniciarPagamentoMp(id,cliente.id)]);
         assert.equal(respostas[0].url,respostas[1].url);

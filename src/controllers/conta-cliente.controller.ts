@@ -59,9 +59,13 @@ export async function meusPedidos(req: Request, res: Response) {
     const [total, dados] = await Promise.all([
         prisma.pedido.count({ where }),
         prisma.pedido.findMany({ where, orderBy: { id: "desc" }, skip: (pagina - 1) * 20, take: 20,
-            select: { id: true, criadoEm: true, total: true, status: true } })
+            select: { id: true, criadoEm: true, total: true, status: true,
+                solicitacoesPosVenda: { where: { tipo: "cancelamento", status: { not: "encerrada" } }, select: { id: true }, take: 1 } } })
     ]);
-    return res.json({ dados, pagina, totalPaginas: Math.ceil(total / 20) });
+    const pedidos = dados.map(({ solicitacoesPosVenda, ...pedido }) => ({
+        ...pedido, cancelamentoEmAnalise: pedido.status !== "cancelado" && solicitacoesPosVenda.length > 0
+    }));
+    return res.json({ dados: pedidos, pagina, totalPaginas: Math.ceil(total / 20) });
 }
 export async function salvarEndereco(req: Request, res: Response) {
     const cliente = await salvarEnderecoDaConta(res.locals.clienteId as number, req.body);

@@ -154,9 +154,13 @@ export async function iniciarPagamentoMp(pedidoId: number, clienteId: number) {
     // Persiste chave e corpo ANTES da chamada externa. Um timeout nao cria uma nova tentativa.
     const tentativa = await prisma.$transaction(async tx => {
         await bloquearPedido(tx, pedidoId);
-        const pedido = await tx.pedido.findUnique({ where: { id: pedidoId }, include: { itens: true, pagamentos: true } });
+        const pedido = await tx.pedido.findUnique({ where: { id: pedidoId }, include: {
+            itens: true, pagamentos: true,
+            solicitacoesPosVenda: { where: { tipo: "cancelamento", status: { not: "encerrada" } }, select: { id: true }, take: 1 }
+        } });
         if (!pedido || pedido.clienteId !== clienteId) throw new ErroMercadoPago("Pedido nao encontrado.", 404);
         if (pedido.status !== "pendente" || pedido.pagamentos.length) throw new ErroMercadoPago("Este pedido nao esta disponivel para pagamento.", 409);
+        if (pedido.solicitacoesPosVenda.length) throw new ErroMercadoPago("Aguarde a resposta da loja sobre o cancelamento antes de pagar.", 409);
         const existente = await tx.cobrancaMercadoPago.findUnique({ where: { pedidoId } });
         if (existente?.revisao) throw new ErroMercadoPago("Pagamento em revisao. Fale com a loja antes de tentar novamente.", 409);
         if (existente && !["failed", "canceled"].includes(existente.status)) return existente;

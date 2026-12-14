@@ -61,6 +61,31 @@ test('consultar pedido nao cria atalho no navegador', async()=>{
     assert.equal(t.storage.has('lojaJapaoUltimoPedido'),false);
 });
 
+test('pedido pendente com cancelamento em análise orienta a aguardar e oculta a cobrança', () => {
+    const orientacao = source.slice(source.indexOf('function criarProximaOrientacao('), source.indexOf('function criarAtendimentoPedido('));
+    const renderizacao = source.slice(source.indexOf('function renderizarPedido('), source.indexOf('async function buscarPedido('));
+    const trackingResult = new Elemento();
+    const quadroPagamento = new Elemento();
+    let quadrosCriados = 0;
+    const renderizar = vm.runInNewContext(`${orientacao}\n${renderizacao}\nrenderizarPedido`, {
+        document: { createElement: () => new Elemento() },
+        window: { matchMedia: () => ({ matches: false }) },
+        trackingResult, etapas: [], obterIndiceStatus: () => 0,
+        formatarData: String, formatarMoeda: String,
+        criarAtendimentoPedido: () => new Elemento(), criarResumoValoresPedido: () => new Elemento(),
+        criarItemPedido: () => new Elemento(),
+        criarQuadroPagamento: () => { quadrosCriados++; return quadroPagamento; }
+    });
+    const pedido = { pedidoId: 42, status: 'pendente', cliente: { nome: 'Cliente' }, pagamento: { status: 'pendente' }, itens: [] };
+    renderizar({ ...pedido, solicitacoesPosVenda: [{ tipo: 'cancelamento', status: 'em_atendimento' }] });
+    assert.equal(quadrosCriados, 0);
+    assert.match(trackingResult.children[2].children[1].textContent, /aguarde a resposta da loja antes de pagar/i);
+
+    renderizar({ ...pedido, solicitacoesPosVenda: [{ tipo: 'cancelamento', status: 'encerrada' }] });
+    assert.equal(quadrosCriados, 1);
+    assert.equal(trackingResult.children[2], quadroPagamento);
+});
+
 test('pedido enviado pergunta se recebeu e direciona cancelamento ou devolução', async () => {
     const trecho = source.slice(source.indexOf('function criarAtendimentoPedido('), source.indexOf('function renderizarPedido('));
     const enviados = [];

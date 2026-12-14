@@ -1,5 +1,6 @@
 import { mercadoPagoRoutes } from "./routes/mercado-pago.routes.js";
 import { aguardarEnviosRecuperacao } from "./services/recuperacao-senha.service.js";
+import { iniciarEmailsPedido } from "./services/email-pedido.service.js";
 import { contaClienteRoutes } from "./routes/conta-cliente.routes.js";
 import { checkoutRoutes } from "./routes/checkout.routes.js";
 import express from "express";
@@ -105,6 +106,7 @@ app.use(tratarErros);
 const servidor = app.listen(PORT, () => {
     console.log(`Servidor rodando na porta ${PORT}`);
 });
+const pararEmailsPedido = iniciarEmailsPedido();
 
 let encerrando = false;
 
@@ -124,6 +126,7 @@ function encerrarComSeguranca(sinal: NodeJS.Signals) {
 
     encerrando = true;
     console.log(`Recebido ${sinal}. Encerrando servidor...`);
+    const emailsPedidoEmAndamento = pararEmailsPedido();
 
     const limite = setTimeout(() => {
         console.error("Encerramento demorou demais. Finalizando processo.");
@@ -139,7 +142,7 @@ function encerrarComSeguranca(sinal: NodeJS.Signals) {
                 process.exitCode = 1;
             }
 
-            await aguardarEnviosRecuperacao();
+            await Promise.all([aguardarEnviosRecuperacao(), emailsPedidoEmAndamento]);
             await desconectarBanco();
             process.exit(process.exitCode ?? 0);
         })();

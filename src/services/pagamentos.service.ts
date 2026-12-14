@@ -2,6 +2,7 @@ import type { MetodoPagamento, StatusPagamento } from "../../generated/prisma/cl
 import { prisma } from "../lib/prisma.js";
 import { bloquearPedido } from "../utils/bloqueios.js";
 import { lerIdTransacaoPix } from "./pix.service.js";
+import { resumirEmailPedido, selecaoEstadoEmailPedido } from "./email-pedido.service.js";
 
 export type { MetodoPagamento } from "../../generated/prisma/client.js";
 
@@ -15,6 +16,8 @@ type PagamentoResposta = {
     pixEndToEndId?: string;
     pixDevolucaoId?: string;
     pixDevolucaoRegistradaEm?: string;
+    origemMercadoPago?: true;
+    emailDevolucao?: ReturnType<typeof resumirEmailPedido>;
 };
 
 type PagamentoBanco = {
@@ -27,6 +30,8 @@ type PagamentoBanco = {
     pixEndToEndId: string | null;
     pixDevolucaoId: string | null;
     pixDevolucaoRegistradaEm: Date | null;
+    mercadoPagoId: string | null;
+    emailDevolucao?: Parameters<typeof resumirEmailPedido>[0] | null;
 };
 
 type ResultadoCriacaoPagamento = {
@@ -43,6 +48,8 @@ function formatarPagamento(pagamento: PagamentoBanco): PagamentoResposta {
         metodo: pagamento.metodo,
         status: pagamento.status,
         criadoEm: pagamento.criadoEm.toISOString(),
+        ...(pagamento.mercadoPagoId ? { origemMercadoPago: true } : {}),
+        ...(pagamento.emailDevolucao ? { emailDevolucao: resumirEmailPedido(pagamento.emailDevolucao) } : {}),
         ...(pagamento.pixEndToEndId ? { pixEndToEndId: pagamento.pixEndToEndId } : {}),
         ...(pagamento.pixDevolucaoId && pagamento.pixDevolucaoRegistradaEm ? {
             pixDevolucaoId: pagamento.pixDevolucaoId,
@@ -80,6 +87,7 @@ export async function obterPagamentosPorPedidoId(pedidoId: number) {
         where: {
             pedidoId
         },
+        include: { emailDevolucao: { select: selecaoEstadoEmailPedido } },
         orderBy: {
             id: "asc"
         }
