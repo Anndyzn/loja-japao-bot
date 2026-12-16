@@ -70,8 +70,9 @@ export async function obterAcompanhamentoPedido(pedidoId: number, clienteAutenti
     const envioPausadoPorCancelamento = pedido.solicitacoesPosVenda.some(item => item.tipo === "cancelamento" && item.status !== "encerrada");
     const devolucaoPixPendente = pedido.status === "cancelado" && !mercadoPago.iniciada &&
         pagamentoAprovado?.status === "aprovado" && pagamentoAprovado.metodo === "pix" && !pagamentoAprovado.mercadoPagoId;
-    const mensagemReembolso = pagamentoAprovado?.pixDevolucaoId ? "Pedido cancelado. Pix devolvido." :
-        pagamentoAprovado?.status === "reembolsado" ? "Pedido cancelado. Pagamento de teste reembolsado." : null;
+    const mensagemReembolso = pagamentoAprovado?.pixDevolucaoId
+        ? (pedido.status === "cancelado" ? "Pedido cancelado. Pix devolvido." : "Pix devolvido.")
+        : pagamentoAprovado?.status === "reembolsado" ? "Pedido cancelado. Pagamento de teste reembolsado." : null;
     const acompanhamento = {
         mercadoPago,
         pedidoId: pedido.id,

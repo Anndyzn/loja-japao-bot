@@ -45,7 +45,8 @@ async function listarPedidos() {
         const status = document.createElement("span"); status.className = "order-status";
         const estados = {pendente:"Aguardando pagamento", pago:"Em preparação", enviado:"Enviado", cancelado:"Cancelado"};
         status.dataset.status = Object.hasOwn(estados, pedido.status) ? pedido.status : "outro";
-        status.textContent = pedido.cancelamentoEmAnalise ? "Cancelamento em análise" : estados[pedido.status] || "Em acompanhamento";
+        status.textContent = pedido.pixDevolvido ? "Pix devolvido" :
+            pedido.cancelamentoEmAnalise ? "Cancelamento em análise" : estados[pedido.status] || "Em acompanhamento";
         cabecalho.append(titulo, status);
         const rodape = document.createElement("div"); rodape.className = "account-order-footer";
         const valor = document.createElement("div");

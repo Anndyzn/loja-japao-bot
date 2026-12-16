@@ -1,6 +1,6 @@
 import { prisma } from "../lib/prisma.js";
 import type { Prisma } from "../../generated/prisma/client.js";
-import { filtroDevolucaoPixPendente, PRAZO_PIX_MANUAL_MS, selecionarPixManualAprovado } from "./pix.service.js";
+import { filtroDevolucaoPixPendente, filtroPixManualReembolsado, PRAZO_PIX_MANUAL_MS, selecionarPixManualAprovado } from "./pix.service.js";
 
 export async function obterResumoDashboard() {
     const limiteRevisaoPagamento = new Date(Date.now() - PRAZO_PIX_MANUAL_MS);
@@ -79,7 +79,8 @@ export async function obterResumoDashboard() {
             where: {
                 status: {
                     in: ["pago", "enviado"]
-                }
+                },
+                pagamentos: { none: filtroPixManualReembolsado }
             }
         }),
         prisma.pagamento.count(),

@@ -1,6 +1,7 @@
 import { emailRecuperacao } from "../services/email-recuperacao.service.js";
 import { solicitarRecuperacao, MENSAGEM_RECUPERACAO } from "../services/recuperacao-senha.service.js";
 import { salvarEnderecoDaConta } from "../services/endereco-conta.service.js";
+import { filtroPixManualReembolsado } from "../services/pix.service.js";
 import type { Request, Response, NextFunction } from "express";
 import { prisma } from "../lib/prisma.js";
 import { env } from "../config/env.js";
@@ -60,10 +61,13 @@ export async function meusPedidos(req: Request, res: Response) {
         prisma.pedido.count({ where }),
         prisma.pedido.findMany({ where, orderBy: { id: "desc" }, skip: (pagina - 1) * 20, take: 20,
             select: { id: true, criadoEm: true, total: true, status: true,
-                solicitacoesPosVenda: { where: { tipo: "cancelamento", status: { not: "encerrada" } }, select: { id: true }, take: 1 } } })
+                solicitacoesPosVenda: { where: { tipo: "cancelamento", status: { not: "encerrada" } }, select: { id: true }, take: 1 },
+                pagamentos: { where: filtroPixManualReembolsado, select: { id: true }, take: 1 } } })
     ]);
-    const pedidos = dados.map(({ solicitacoesPosVenda, ...pedido }) => ({
-        ...pedido, cancelamentoEmAnalise: pedido.status !== "cancelado" && solicitacoesPosVenda.length > 0
+    const pedidos = dados.map(({ solicitacoesPosVenda, pagamentos, ...pedido }) => ({
+        ...pedido,
+        cancelamentoEmAnalise: pedido.status !== "cancelado" && solicitacoesPosVenda.length > 0,
+        pixDevolvido: pagamentos.length > 0
     }));
     return res.json({ dados: pedidos, pagina, totalPaginas: Math.ceil(total / 20) });
 }

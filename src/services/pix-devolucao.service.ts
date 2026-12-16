@@ -29,13 +29,22 @@ export async function registrarDevolucaoPix(
             await bloquearPedido(tx, pedidoId);
             const pedido = await tx.pedido.findUnique({
                 where: { id: pedidoId },
-                select: { status: true, pagamentos: true, cobrancaMercadoPago: { select: { pedidoId: true } } }
+                select: {
+                    status: true,
+                    pagamentos: true,
+                    cobrancaMercadoPago: { select: { pedidoId: true } },
+                    solicitacoesPosVenda: { where: { tipo: "devolucao" }, select: { id: true }, take: 1 }
+                }
             });
             if (!pedido) throw new ErroDevolucaoPix("Pedido não encontrado.", 404);
-            if (pedido.status !== "cancelado") {
-                throw new ErroDevolucaoPix("Este registro de devolução é para pedidos cancelados.", 409);
+            const devolucaoAposEnvio = pedido.status === "enviado" && pedido.solicitacoesPosVenda.length > 0;
+            if (pedido.status !== "cancelado" && !devolucaoAposEnvio) {
+                throw new ErroDevolucaoPix("Registre a devolução em um pedido cancelado ou enviado com solicitação de devolução.", 409);
             }
             const [pagamento] = pedido.pagamentos;
+            if (devolucaoAposEnvio && !pagamento) {
+                throw new ErroDevolucaoPix("Confira o pagamento original antes de registrar a devolução deste pedido enviado.", 409);
+            }
             if (pedido.cobrancaMercadoPago || pedido.pagamentos.length > 1 ||
                 (pagamento && (pagamento.metodo !== "pix" || pagamento.mercadoPagoId))) {
                 throw new ErroDevolucaoPix("O pedido não se enquadra na devolução de Pix manual.", 409);
@@ -67,7 +76,7 @@ export async function registrarDevolucaoPix(
             await tx.historicoPedido.create({
                 data: {
                     pedidoId,
-                    status: "cancelado",
+                    status: pedido.status,
                     descricao: pagamento ? "Devolução integral do Pix confirmada pela loja." :
                         "Pix sem registro anterior. Devolução integral confirmada pela loja."
                 }

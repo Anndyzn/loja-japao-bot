@@ -667,6 +667,46 @@ test('contas de clientes e checkout autenticado via HTTP', async t => {
             assert.ok(!JSON.stringify(acompanhamento).includes(dadosPixTardio.pixDevolucaoId));
         });
 
+        await t.test('admin registra devolução após o envio e preserva rastreio, estoque e histórico', async () => {
+            const { id, p } = await fixture();
+            const { pagamento } = await pagar(id, 'pix');
+            await rastreio(id, 'Correios', 'TESTEREENVIO123');
+            assert.ok((await status(id, 'enviado')).pedido);
+            const rota = '/pagamentos/pedido/' + id + '/devolucao-pix';
+            const dados = {
+                pixEndToEndId: pagamento.pixEndToEndId,
+                pixDevolucaoId: 'D' + idPixTeste().slice(1),
+                valor: pagamento.valor.toFixed(2)
+            };
+            const devolver = (body = dados) => post(rota, body, undefined, { admin: true });
+            assert.equal((await post(rota, dados)).status, 401);
+            assert.equal((await devolver()).status, 409);
+
+            const { solicitacao } = await solicitarPosVenda(id, cliente.id, 'devolucao', 'Recebi e gostaria de devolver.');
+            await atualizarPosVenda(id, solicitacao.id, 'encerrada', 'Atendimento registrado. A devolução será conferida.');
+            const receitaAnterior = (await obterResumoDashboard()).pedidos.faturamentoConfirmado;
+            assert.equal((await devolver({ ...dados, valor: '1,00' })).status, 409);
+            const respostas = await Promise.all([devolver(), devolver()]);
+            assert.deepEqual(respostas.map(resposta => resposta.status).sort(), [200, 201]);
+
+            const pedido = await estado(id);
+            assert.equal(pedido.status, 'enviado');
+            assert.equal(pedido.codigoRastreio, 'TESTEREENVIO123');
+            assert.equal(await estoque(p), 4);
+            assert.equal(pedido.pagamentos[0].status, 'reembolsado');
+            assert.equal(pedido.historico.filter(evento => evento.descricao.includes('Devolução integral')).length, 1);
+            assert.ok(pedido.historico.some(evento => evento.status === 'enviado' && evento.descricao.includes('Devolução integral')));
+            assert.equal(await prisma.emailPedido.count({ where: { pagamentoId: pagamento.id } }), 1);
+            assert.equal(Math.round((receitaAnterior - (await obterResumoDashboard()).pedidos.faturamentoConfirmado) * 100),
+                Math.round(pagamento.valor * 100));
+
+            const { acompanhamento } = await obterAcompanhamentoPedido(id, cliente.id);
+            assert.equal(acompanhamento.mensagem, 'Pix devolvido.');
+            assert.equal(acompanhamento.rastreio.codigo, 'TESTEREENVIO123');
+            assert.ok(!JSON.stringify(acompanhamento).includes(dados.pixDevolucaoId));
+            await assert.rejects(solicitarPosVenda(id, cliente.id, 'devolucao', 'Outro pedido de devolução.'), /já foi devolvido/);
+        });
+
         await t.test('categorias permitem classificar, filtrar, editar e remover sem perder dados',async()=>{
             const categorias=await request('/produtos/categorias');assert.equal(categorias.status,200);assert.equal(categorias.body.length,7);
             const dadosProduto={nome:'Produto categoria teste',preco:22,estoque:4,categoria:'comidas_doces'};

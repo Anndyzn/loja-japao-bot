@@ -1,6 +1,7 @@
 import { prisma } from "../lib/prisma.js";
 import { bloquearPedido } from "../utils/bloqueios.js";
 import { resumirEmailPedido, selecaoEstadoEmailPedido } from "./email-pedido.service.js";
+import { filtroPixManualReembolsado } from "./pix.service.js";
 
 export class ErroPosVenda extends Error {
     constructor(message: string, public status = 400) { super(message); }
@@ -30,6 +31,11 @@ export async function solicitarPosVenda(pedidoId: number, clienteId: number, tip
         }
         if (tipo === "devolucao" && pedido.status !== "enviado") {
             throw new ErroPosVenda("Para desistir antes do envio, solicite o cancelamento.", 409);
+        }
+        if (tipo === "devolucao" && await tx.pagamento.findFirst({
+            where: { pedidoId, ...filtroPixManualReembolsado }, select: { id: true }
+        })) {
+            throw new ErroPosVenda("O Pix deste pedido já foi devolvido. Se precisar de ajuda, use Relatar um problema.", 409);
         }
         const solicitacao = await tx.solicitacaoPosVenda.create({
             data: { pedidoId, tipo, descricao: texto, emailRecebimento: { create: {} } }

@@ -929,16 +929,19 @@ POST /pagamentos exige token admin valido (401 sem autenticacao) e aceita soment
 `pix` (400 para outros metodos). Registros antigos de cartao e boleto continuam
 disponiveis para consulta e nos filtros do admin.
 
-Para registrar uma devolução integral de Pix manual, abra um pedido cancelado no
-admin e procure a seção Pagamentos logo abaixo dos valores. Use a função de devolução na transação
+Para registrar uma devolução integral de Pix manual, abra a aba **Pagamento** nos detalhes
+do pedido cancelado. Essa opção também aparece em pedidos enviados com uma
+solicitação de devolução do cliente. Use a função de devolução na transação
 original do banco e registre no pedido depois que o banco confirmar. Informe o
 ID do Pix original, o ID da devolução (RtrId) e o valor integral devolvido.
 
 Se o Pix chegou após o cancelamento, use a mesma seção e informe o valor que
 entrou e foi devolvido por inteiro, mesmo que seja diferente do total do pedido.
-O registro aparece como Reembolsado e fica no histórico. O pedido continua
-cancelado e o estoque não muda. Esse fluxo registra uma devolução integral por
-pedido cancelado. Devoluções parciais ou depois do envio seguem no atendimento.
+O registro aparece como **Pix devolvido** no admin e no acompanhamento. O cliente
+recebe o aviso por e-mail. Em pedidos já enviados, o registro preserva o rastreio.
+Ajuste o estoque manualmente depois de conferir a mercadoria devolvida. O painel
+registra uma devolução integral por pedido. As devoluções parciais seguem no
+atendimento.
 
 Configure no seu `.env` local a chave que voce ja cadastrou no banco e o nome
 exato do recebedor. Preencha as duas variaveis:

@@ -5,7 +5,7 @@ import { prisma } from "../lib/prisma.js";
 import { validarCotacaoFrete, ErroFrete } from "./fretes.service.js";
 import { bloquearPedido, bloquearProduto } from "../utils/bloqueios.js";
 import { normalizarTelefoneCliente, telefonePertenceAOutroCliente } from "../utils/telefone-cliente.js";
-import { obterPrazoPixManual, selecionarPixManualAprovado } from "./pix.service.js";
+import { filtroPixManualReembolsado, obterPrazoPixManual, selecionarPixManualAprovado } from "./pix.service.js";
 
 export type { StatusPedido } from "../../generated/prisma/client.js";
 
@@ -474,7 +474,7 @@ export async function obterPedidosFiltrados(filtros: FiltrosPedidos) {
             ...includeItensPedido,
             pagamentos: selecionarPixManualAprovado,
             _count: {
-                select: { pagamentos: { where: { status: "reembolsado", pixDevolucaoId: { not: null } } } }
+                select: { pagamentos: { where: filtroPixManualReembolsado } }
             }
         },
         orderBy: {

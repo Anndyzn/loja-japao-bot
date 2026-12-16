@@ -2361,7 +2361,7 @@ function criarMetricaCliente(rotulo, valor) {
 
 function criarMetricasCliente(pedidos, solicitacoes) {
     const faturados = pedidos.filter((pedido) => {
-        return pedido.status === "pago" || pedido.status === "enviado";
+        return !pedido.pixManualReembolsado && (pedido.status === "pago" || pedido.status === "enviado");
     });
 
     const totalConfirmado = faturados.reduce((soma, pedido) => soma + Number(pedido.total), 0);
@@ -2657,16 +2657,16 @@ function criarWhatsAppPedido(pedido, cliente, pixReembolsado) {
     if (pedido.status === "pendente" && !pedido.pagamentoMercadoPagoIniciado && pedido.pix?.chave && pedido.pix?.recebedor) {
         modelos.push(["pix", "Instruções de Pix"]);
     }
-    if (pedido.status === "enviado" && pedido.transportadora && pedido.codigoRastreio) {
+    if (!pixReembolsado && pedido.status === "enviado" && pedido.transportadora && pedido.codigoRastreio) {
         modelos.push(["rastreio", "Envio e rastreio"]);
     }
     if (pixReembolsado) {
         modelos.push(["reembolso", "Pix devolvido"]);
     }
-    if ((pedido.status === "pago" || pedido.status === "enviado") && !pedido.pagamentoMercadoPagoIniciado) {
+    if (!pixReembolsado && (pedido.status === "pago" || pedido.status === "enviado") && !pedido.pagamentoMercadoPagoIniciado) {
         modelos.push(["pagamento", "Pagamento confirmado"]);
     }
-    modelos.push(["status", "Situação do pedido"]);
+    if (!pixReembolsado) modelos.push(["status", "Situação do pedido"]);
 
     const destino = document.createElement("p");
     destino.className = "pedido-mensagem-destino";
@@ -2993,7 +2993,9 @@ function criarEstadoEmailPedido(email, assunto) {
 function criarSecaoPosVendaPedido(pedido, solicitacoes) {
     const secao = criarSecaoPedido("Cancelamento e devolução");
     const aviso = document.createElement("p");
-    aviso.textContent = "Registre a resposta ao cliente antes de encerrar o atendimento. Para cancelar um pedido pago por Pix manual e registrar a devolução, abra a aba Pagamento.";
+    aviso.textContent = pedido.status === "enviado"
+        ? "Registre a resposta ao cliente antes de encerrar o atendimento. Se devolver o Pix, registre a devolução na aba Pagamento após a confirmação no banco."
+        : "Registre a resposta ao cliente antes de encerrar o atendimento. Para cancelar um pedido pago por Pix manual e registrar a devolução, abra a aba Pagamento.";
     secao.append(aviso);
     if (!solicitacoes.length) {
         const vazio = document.createElement("p");
@@ -3272,8 +3274,9 @@ function renderizarDetalhesPedido(pedido, cliente, pagamentos, solicitacoesPosVe
     const [pagamento] = pagamentos;
     const temPixManualAprovado = !pedido.pagamentoMercadoPagoIniciado && pagamentos.length === 1 &&
         pagamento.metodo === "pix" && pagamento.status === "aprovado" && !pagamento.origemMercadoPago;
-    const podeRegistrarDevolucaoPix = pedido.status === "cancelado" && !pedido.pagamentoMercadoPagoIniciado &&
-        (!pagamento || temPixManualAprovado);
+    const devolucaoAposEnvio = pedido.status === "enviado" && solicitacoesPosVenda.some(item => item.tipo === "devolucao");
+    const podeRegistrarDevolucaoPix = (pedido.status === "cancelado" && !pedido.pagamentoMercadoPagoIniciado && (!pagamento || temPixManualAprovado)) ||
+        (devolucaoAposEnvio && temPixManualAprovado);
     const formularioDevolucao = podeRegistrarDevolucaoPix ? criarFormularioDevolucaoPix(pedido, pagamento) : null;
     if (formularioDevolucao) {
         formularioDevolucao.open = Boolean(pagamento);
@@ -3520,6 +3523,9 @@ function obterProximaAcaoPedido(pedido) {
     }
     if (pedido.posVendaPendente) {
         return { texto: "Atender solicitacao", detalhe: "Cliente solicitou cancelamento, devolucao ou relatou um problema.", status: "pendente", prioridade: "pix" };
+    }
+    if (pedido.pixManualReembolsado) {
+        return { texto: "Pix devolvido", detalhe: "A devolução foi registrada na aba Pagamento.", status: "reembolsado", prioridade: "ok" };
     }
     if (pedido.status === "pendente") {
         if (pedido.pagamentoMercadoPagoIniciado) {

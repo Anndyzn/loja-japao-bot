@@ -124,4 +124,10 @@ test('pedido enviado pergunta se recebeu e direciona cancelamento ou devolução
         await form.requestSubmit();
     }
     assert.deepEqual(enviados, ['cancelamento', 'devolucao']);
+
+    const reembolsado = renderizar({ status: 'enviado', pedidoId: 42, pagamento: { status: 'reembolsado', metodo: 'pix' } }, []);
+    const [form] = reembolsado.children[1].children;
+    const [assunto] = form.children;
+    assert.equal(assunto.textContent, 'O que aconteceu?');
+    assert.deepEqual(assunto.children[0].children.map(item => item.value), ['problema']);
 });

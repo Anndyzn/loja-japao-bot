@@ -191,7 +191,7 @@ function criarResumoValoresPedido(pedido) {
     return valores;
 }
 
-function criarProximaOrientacao(pedido, cancelamentoEmAberto) {
+function criarProximaOrientacao(pedido, cancelamentoEmAberto, devolucaoEmAberto) {
     const quadro = document.createElement("section");
     quadro.className = "tracking-next-step";
     const titulo = document.createElement("h3");
@@ -202,6 +202,9 @@ function criarProximaOrientacao(pedido, cancelamentoEmAberto) {
         descricao.textContent = pedido.status === "pendente"
             ? "Aguarde a resposta da loja antes de pagar. Se já pagou, acompanhe a confirmação aqui."
             : "A loja vai analisar seu pedido. Acompanhe a resposta aqui.";
+    } else if (devolucaoEmAberto) {
+        titulo.textContent = "Devolução em análise";
+        descricao.textContent = "Acompanhe a resposta da loja na seção Atendimento do pedido.";
     } else if (pedido.devolucaoPixPendente) {
         descricao.textContent = "Acompanhe aqui a confirmação da devolução do Pix pela loja.";
     } else if (pedido.status === "cancelado") {
@@ -267,7 +270,8 @@ function criarAtendimentoPedido(pedido, solicitacoes) {
     const enviar = document.createElement("button");
     enviar.type = "submit"; enviar.className = "hero-button"; enviar.textContent = "Enviar solicitação";
     const aviso = document.createElement("p"); aviso.setAttribute("role", "status");
-    if (pedido.status === "enviado") {
+    const pixDevolvido = pedido.pagamento?.status === "reembolsado" && pedido.pagamento.metodo === "pix";
+    if (pedido.status === "enviado" && !pixDevolvido) {
         const rotuloRecebimento = document.createElement("label");
         rotuloRecebimento.textContent = "Você já recebeu o produto?";
         const recebimento = document.createElement("select");
@@ -286,7 +290,7 @@ function criarAtendimentoPedido(pedido, solicitacoes) {
         rotuloRecebimento.append(recebimento);
         form.append(rotuloRecebimento);
     } else {
-        mostrarOpcoes(pedido.status === "cancelado" ? null : "cancelamento");
+        mostrarOpcoes(pedido.status === "cancelado" || pixDevolvido ? null : "cancelamento");
     }
     form.append(rotuloTipo, rotuloMensagem, enviar, aviso);
     form.addEventListener("submit", async evento => {
@@ -316,6 +320,9 @@ function renderizarPedido(pedido) {
     const solicitacoes = Array.isArray(pedido.solicitacoesPosVenda) ? pedido.solicitacoesPosVenda : [];
     const cancelamentoEmAberto = !pedidoCancelado && pedido.status !== "enviado" &&
         solicitacoes.some(item => item.tipo === "cancelamento" && item.status !== "encerrada");
+    const pagamentoReembolsado = pedido.pagamento.status === "reembolsado";
+    const devolucaoEmAberto = pedido.status === "enviado" && !pagamentoReembolsado &&
+        solicitacoes.some(item => item.tipo === "devolucao" && item.status !== "encerrada");
 
     trackingResult.classList.remove("hidden");
     trackingResult.replaceChildren();
@@ -326,7 +333,8 @@ function renderizarPedido(pedido) {
     const titulo = document.createElement("div");
     const numero = document.createElement("p"); numero.className = "eyebrow"; numero.textContent = "Pedido #" + pedido.pedidoId;
     const mensagem = document.createElement("h2");
-    mensagem.textContent = cancelamentoEmAberto ? "Cancelamento solicitado." : pedido.mensagem;
+    mensagem.textContent = cancelamentoEmAberto ? "Cancelamento solicitado." :
+        devolucaoEmAberto ? "Devolução solicitada." : pedido.mensagem;
     mensagem.tabIndex = -1;
     const meta = document.createElement("p"); meta.className = "tracking-meta";
     meta.textContent = "Criado em " + formatarData(pedido.criadoEm) + " · " + pedido.cliente.nome;
@@ -390,9 +398,11 @@ function renderizarPedido(pedido) {
     itensLista.replaceChildren(...pedido.itens.map(criarItemPedido));
 
     itens.append(itensTitulo, itensLista);
-    const quadroPix = cancelamentoEmAberto ? null : criarQuadroPagamento(pedido);
+    const quadroPix = cancelamentoEmAberto || pagamentoReembolsado ? null : criarQuadroPagamento(pedido);
     let painelProximo = null;
-    if (quadroPix) {
+    if (pagamentoReembolsado) {
+        painelProximo = pagamento;
+    } else if (quadroPix) {
         quadroPix.classList.add("tracking-pix");
         if (pedido.status === "pendente") painelProximo = quadroPix;
         else detalhes.append(quadroPix);
@@ -444,7 +454,8 @@ function renderizarPedido(pedido) {
             orientacao.textContent = "O código de rastreio ainda não foi informado. Consulte novamente mais tarde.";
             envio.append(tituloEnvio, orientacao);
         }
-        painelProximo = envio;
+        if (devolucaoEmAberto || pagamentoReembolsado) detalhes.append(envio);
+        else painelProximo = envio;
     }
 
     if (Array.isArray(pedido.historico) && pedido.historico.length > 0) {
@@ -465,7 +476,7 @@ function renderizarPedido(pedido) {
         detalhes.append(historico);
     }
 
-    trackingResult.append(resumo, status, painelProximo ?? criarProximaOrientacao(pedido, cancelamentoEmAberto));
+    trackingResult.append(resumo, status, painelProximo ?? criarProximaOrientacao(pedido, cancelamentoEmAberto, devolucaoEmAberto));
     trackingResult.append(criarAtendimentoPedido(pedido, solicitacoes), detalhesRecolhiveis);
 }
 
