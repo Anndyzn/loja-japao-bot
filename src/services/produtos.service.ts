@@ -1,6 +1,6 @@
 import { nomeCategoriaProduto } from "../utils/categorias-produto.js";
 import { prisma } from "../lib/prisma.js";
-import type { TipoEnvioPedido } from "../../generated/prisma/client.js";
+import { Prisma, type TipoEnvioPedido } from "../../generated/prisma/client.js";
 import type { MedidasProduto } from "../utils/medidas-produto.js";
 import { obterMedidasEnvioPendentes } from "../utils/medidas-produto.js";
 
@@ -17,30 +17,41 @@ type ProdutoResposta = MedidasProduto & {
     categoria: string | null;
     categoriaNome: string;
     descricao: string | null;
+    marca: string | null;
+    conteudo: string | null;
+    validade: string | null;
     medidasEnvioPendentes: string[];
     id: number;
     nome: string;
     preco: number;
+    precoCusto?: number | null;
     estoque: number;
     imagemUrl?: string;
     publicadoNaLoja: boolean;
     tipoEnvio: TipoEnvioPedido;
 };
 
-type ProdutoBanco = {
-    categoria: string | null;
-    descricao: string | null;
-    pesoKg: unknown;
-    alturaCm: number | null;
-    larguraCm: number | null;
-    comprimentoCm: number | null;
-    id: number;
-    nome: string;
-    preco: unknown;
-    estoque: number;
-    imagemUrl: string | null;
-    publicadoNaLoja: boolean;
-    tipoEnvio: TipoEnvioPedido;
+const camposPublicosProduto = {
+    id: true,
+    nome: true,
+    categoria: true,
+    descricao: true,
+    marca: true,
+    conteudo: true,
+    validade: true,
+    preco: true,
+    estoque: true,
+    imagemUrl: true,
+    publicadoNaLoja: true,
+    tipoEnvio: true,
+    pesoKg: true,
+    alturaCm: true,
+    larguraCm: true,
+    comprimentoCm: true
+} satisfies Prisma.ProdutoSelect;
+
+type ProdutoBanco = Prisma.ProdutoGetPayload<{ select: typeof camposPublicosProduto }> & {
+    precoCusto?: Prisma.Decimal | null;
 };
 
 function formatarProduto(produto: ProdutoBanco): ProdutoResposta {
@@ -49,6 +60,9 @@ function formatarProduto(produto: ProdutoBanco): ProdutoResposta {
         categoria: produto.categoria,
         categoriaNome: nomeCategoriaProduto(produto.categoria),
         descricao: produto.descricao,
+        marca: produto.marca,
+        conteudo: produto.conteudo,
+        validade: produto.validade?.toISOString().slice(0, 10) ?? null,
         medidasEnvioPendentes: obterMedidasEnvioPendentes(produto),
         pesoKg: produto.pesoKg == null ? null : Number(produto.pesoKg),
         alturaCm: produto.alturaCm,
@@ -65,17 +79,19 @@ function formatarProduto(produto: ProdutoBanco): ProdutoResposta {
         resposta.imagemUrl = produto.imagemUrl;
     }
 
+    if (produto.precoCusto !== undefined) {
+        resposta.precoCusto = produto.precoCusto === null ? null : Number(produto.precoCusto);
+    }
+
     return resposta;
 }
 
-export async function obterProdutosFiltrados(filtros: FiltrosProdutos) {
-    const publicado = filtros.publicadoNaLoja ?? null;
-    const produtos = await prisma.$queryRaw<ProdutoBanco[]>`
-        SELECT "id", "nome", "categoria", "descricao", "preco", "estoque", "imagemUrl", "publicadoNaLoja", "tipoEnvio", "pesoKg", "alturaCm", "larguraCm", "comprimentoCm"
-        FROM "Produto"
-        WHERE (${publicado}::boolean IS NULL OR "publicadoNaLoja" = ${publicado}::boolean)
-        ORDER BY "id" ASC
-    `;
+export async function obterProdutosFiltrados(filtros: FiltrosProdutos, incluirCusto = false) {
+    const produtos = await prisma.produto.findMany({
+        where: filtros.publicadoNaLoja === undefined ? {} : { publicadoNaLoja: filtros.publicadoNaLoja },
+        orderBy: { id: "asc" },
+        select: { ...camposPublicosProduto, precoCusto: incluirCusto }
+    });
 
     let produtosFiltrados = produtos.map(formatarProduto);
 
@@ -102,118 +118,34 @@ export async function obterProdutosFiltrados(filtros: FiltrosProdutos) {
     return produtosFiltrados;
 }
 
-export async function obterProdutoPorId(id: number) {
-    const produtos = await prisma.$queryRaw<ProdutoBanco[]>`
-        SELECT "id", "nome", "categoria", "descricao", "preco", "estoque", "imagemUrl", "publicadoNaLoja", "tipoEnvio", "pesoKg", "alturaCm", "larguraCm", "comprimentoCm"
-        FROM "Produto"
-        WHERE "id" = ${id}
-        LIMIT 1
-    `;
+export async function obterProdutoPorId(id: number, incluirCusto = false) {
+    const produto = await prisma.produto.findUnique({
+        where: { id },
+        select: { ...camposPublicosProduto, precoCusto: incluirCusto }
+    });
+    return produto ? formatarProduto(produto) : undefined;
+}
 
-    const produto = produtos[0];
-
-    if (!produto) {
-        return undefined;
-    }
-
+export async function criarProduto(data: Prisma.ProdutoCreateInput) {
+    const produto = await prisma.produto.create({
+        data,
+        select: { ...camposPublicosProduto, precoCusto: true }
+    });
     return formatarProduto(produto);
 }
 
-export async function criarProduto(
-    nome: string,
-    preco: number,
-    estoque: number,
-    imagemUrl: string | undefined,
-    publicadoNaLoja: boolean,
-    tipoEnvio: TipoEnvioPedido,
-    medidas: MedidasProduto = {},
-    categoria: string | null = null,
-    descricao: string | null = null
-) {
-    const novoProduto = await prisma.$transaction(async tx => {
-        const novo = await tx.produto.create({
-            data: { nome, categoria, preco, estoque, publicadoNaLoja, tipoEnvio, ...medidas }
+export async function atualizarProdutoPorId(id: number, data: Prisma.ProdutoUpdateInput) {
+    try {
+        const produto = await prisma.produto.update({
+            where: { id },
+            data,
+            select: { ...camposPublicosProduto, precoCusto: true }
         });
-        if (imagemUrl !== undefined) {
-            await tx.$executeRaw`UPDATE "Produto" SET "imagemUrl" = ${imagemUrl} WHERE "id" = ${novo.id}`;
-        }
-        if (descricao !== null) {
-            await tx.$executeRaw`UPDATE "Produto" SET "descricao" = ${descricao} WHERE "id" = ${novo.id}`;
-        }
-        return novo;
-    });
-
-    return (await obterProdutoPorId(novoProduto.id))!;
-}
-
-export async function atualizarProdutoPorId(
-    id: number,
-    nome: string | undefined,
-    preco: number | undefined,
-    estoque: number | undefined,
-    imagemUrl: string | null | undefined,
-    publicadoNaLoja: boolean | undefined,
-    tipoEnvio: TipoEnvioPedido | undefined,
-    medidas: MedidasProduto = {},
-    categoria?: string | null,
-    descricao?: string | null
-) {
-    const produtoExiste = await prisma.produto.findUnique({
-        where: {
-            id
-        }
-    });
-
-    if (!produtoExiste) {
-        return undefined;
+        return formatarProduto(produto);
+    } catch (erro) {
+        if (erro instanceof Prisma.PrismaClientKnownRequestError && erro.code === "P2025") return undefined;
+        throw erro;
     }
-
-    const dadosAtualizacao: MedidasProduto & {
-        categoria?: string | null;
-        nome?: string;
-        preco?: number;
-        estoque?: number;
-        imagemUrl?: string | null;
-        publicadoNaLoja?: boolean;
-        tipoEnvio?: TipoEnvioPedido;
-    } = { ...medidas };
-
-    if (categoria !== undefined) dadosAtualizacao.categoria = categoria;
-
-    if (nome !== undefined) {
-        dadosAtualizacao.nome = nome;
-    }
-
-    if (preco !== undefined) {
-        dadosAtualizacao.preco = preco;
-    }
-
-    if (estoque !== undefined) {
-        dadosAtualizacao.estoque = estoque;
-    }
-
-    if (publicadoNaLoja !== undefined) {
-        dadosAtualizacao.publicadoNaLoja = publicadoNaLoja;
-    }
-
-    if (tipoEnvio !== undefined) {
-        dadosAtualizacao.tipoEnvio = tipoEnvio;
-    }
-
-    if (imagemUrl !== undefined) {
-        dadosAtualizacao.imagemUrl = imagemUrl;
-    }
-
-    await prisma.$transaction(async tx => {
-        if (Object.keys(dadosAtualizacao).length > 0) {
-            await tx.produto.update({ where: { id }, data: dadosAtualizacao });
-        }
-        if (descricao !== undefined) {
-            await tx.$executeRaw`UPDATE "Produto" SET "descricao" = ${descricao} WHERE "id" = ${id}`;
-        }
-    });
-
-    return await obterProdutoPorId(id);
 }
 
 export async function removerProdutoPorId(id: number) {

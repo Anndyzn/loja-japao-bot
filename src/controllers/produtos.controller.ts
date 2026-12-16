@@ -7,7 +7,7 @@ import { env } from "../config/env.js";
 import { camposMedidas, validarMedidasProduto, extrairMedidasProduto } from "../utils/medidas-produto.js";
 import { atualizarProdutoPorId, criarProduto, obterProdutoPorId, obterProdutosFiltrados, removerProdutoPorId } from "../services/produtos.service.js";
 import { obterParametrosPaginacao, paginarLista } from "../utils/paginacao.js";
-import { idEhInvalido, validarAtualizacaoProduto, validarCriacaoProduto } from "../utils/validacoes.js";
+import { idEhInvalido, validarAtualizacaoProduto, validarCriacaoProduto, validarDetalhesProduto } from "../utils/validacoes.js";
 
 const DIRETORIO_UPLOAD_PRODUTOS = join(env.UPLOADS_DIR, "produtos");
 const LIMITE_IMAGEM_BYTES = 3 * 1024 * 1024;
@@ -208,7 +208,7 @@ export async function listarProdutos(req: Request, res: Response) {
         medidasIncompletas: medidasIncompletas === "true",
         publicadoNaLoja: adminAutenticado && publicadoNaLoja === undefined ? undefined : publicadoNaLoja !== "false",
         tipoEnvio: tipoEnvio === "nacional" || tipoEnvio === "internacional_direto" ? tipoEnvio : undefined
-    });
+    }, adminAutenticado);
 
     const paginacao = obterParametrosPaginacao(pagina, limite);
 
@@ -231,7 +231,7 @@ export async function buscarProdutoPorId(req: Request, res: Response) {
         });
     }
 
-    const produto = await obterProdutoPorId(id);
+    const produto = await obterProdutoPorId(id, Boolean(res.locals.adminAutenticado));
 
     if (!produto || (!produto.publicadoNaLoja && !res.locals.adminAutenticado)) {
         return res.status(404).json({
@@ -255,7 +255,21 @@ export async function cadastrarProduto(req: Request, res: Response) {
 
     const produtoPublicado = typeof publicadoNaLoja === "boolean" ? publicadoNaLoja : true;
     const tipoEnvioProduto = tipoEnvio === "internacional_direto" ? "internacional_direto" : "nacional";
-    const novoProduto = await criarProduto(nome.trim(), preco, estoque, textoOpcional(imagemUrl), produtoPublicado, tipoEnvioProduto, extrairMedidasProduto(req.body), categoria, textoOpcional(descricao) ?? null);
+    const detalhes = validarDetalhesProduto(req.body);
+    if ("mensagem" in detalhes) return res.status(400).json(detalhes);
+
+    const novoProduto = await criarProduto({
+        nome: nome.trim(),
+        preco,
+        estoque,
+        imagemUrl: textoOpcional(imagemUrl) ?? null,
+        publicadoNaLoja: produtoPublicado,
+        tipoEnvio: tipoEnvioProduto,
+        categoria: categoria ?? null,
+        descricao: textoOpcional(descricao) ?? null,
+        ...extrairMedidasProduto(req.body),
+        ...detalhes.dados
+    });
 
     return res.status(201).json(novoProduto);
 }
@@ -271,10 +285,13 @@ export async function atualizarProduto(req: Request, res: Response) {
 
     const { categoria, descricao, nome, preco, estoque, imagemUrl, publicadoNaLoja, tipoEnvio } = req.body;
 
-    const erroCampos = validarAtualizacaoProduto(nome, preco, estoque, imagemUrl, publicadoNaLoja, tipoEnvio);
-    const somenteMedidas = (categoria !== undefined || descricao !== undefined || camposMedidas.some(campo => req.body[campo] !== undefined)) &&
-        [nome, preco, estoque, imagemUrl, publicadoNaLoja, tipoEnvio].every(valor => valor === undefined);
-    const erroValidacao = validarCategoriaProduto(categoria) || validarDescricaoProduto(descricao) || (somenteMedidas ? undefined : erroCampos) || validarMedidasProduto(req.body);
+    const detalhes = validarDetalhesProduto(req.body);
+    if ("mensagem" in detalhes) return res.status(400).json(detalhes);
+
+    const temCamposAdicionais = categoria !== undefined || descricao !== undefined ||
+        camposMedidas.some(campo => req.body[campo] !== undefined) || Object.keys(detalhes.dados).length > 0;
+    const erroCampos = validarAtualizacaoProduto(nome, preco, estoque, imagemUrl, publicadoNaLoja, tipoEnvio, temCamposAdicionais);
+    const erroValidacao = validarCategoriaProduto(categoria) || validarDescricaoProduto(descricao) || erroCampos || validarMedidasProduto(req.body);
 
     if (erroValidacao) {
         return res.status(400).json({
@@ -282,10 +299,18 @@ export async function atualizarProduto(req: Request, res: Response) {
         });
     }
 
-    const nomeAtualizado = typeof nome === "string" ? nome.trim() : nome;
-    const tipoEnvioAtualizado = tipoEnvio === "nacional" || tipoEnvio === "internacional_direto" ? tipoEnvio : undefined;
-
-    const produto = await atualizarProdutoPorId(id, nomeAtualizado, preco, estoque, textoOpcional(imagemUrl), publicadoNaLoja, tipoEnvioAtualizado, extrairMedidasProduto(req.body), categoria, descricao === undefined ? undefined : textoOpcional(descricao) ?? null);
+    const produto = await atualizarProdutoPorId(id, {
+        ...(typeof nome === "string" ? { nome: nome.trim() } : {}),
+        preco,
+        estoque,
+        ...(typeof imagemUrl === "string" ? { imagemUrl: imagemUrl.trim() } : {}),
+        publicadoNaLoja,
+        tipoEnvio,
+        categoria,
+        ...(descricao !== undefined ? { descricao: textoOpcional(descricao) ?? null } : {}),
+        ...extrairMedidasProduto(req.body),
+        ...detalhes.dados
+    });
 
     if (!produto) {
         return res.status(404).json({
@@ -331,7 +356,7 @@ export async function enviarImagemProduto(req: Request, res: Response) {
 
     await writeFile(caminhoArquivo, resultadoImagem.conteudo);
 
-    const produto = await atualizarProdutoPorId(id, undefined, undefined, undefined, imagemUrl, undefined, undefined);
+    const produto = await atualizarProdutoPorId(id, { imagemUrl });
     await removerArquivoImagemProduto(produtoExiste.imagemUrl);
 
     return res.json(produto);
@@ -354,7 +379,7 @@ export async function removerImagemProduto(req: Request, res: Response) {
         });
     }
 
-    const produto = await atualizarProdutoPorId(id, undefined, undefined, undefined, null, undefined, undefined);
+    const produto = await atualizarProdutoPorId(id, { imagemUrl: null });
     await removerArquivoImagemProduto(produtoExiste.imagemUrl);
 
     return res.json(produto);

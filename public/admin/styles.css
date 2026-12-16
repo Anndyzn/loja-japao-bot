@@ -357,23 +357,110 @@ p {
     font-size: 1.2rem;
 }
 
-.product-form,
 .order-form {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
     align-items: end;
     gap: 12px;
 }
 
-.order-form {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+.produto-formulario {
+    display: grid;
+    gap: 12px;
 }
 
-.product-form {
+.produto-formulario-edicao {
+    padding: 18px;
+}
+
+.produto-grupo {
+    min-inline-size: 0;
+    margin: 0;
+    padding: 8px 12px 12px;
     background: var(--panel);
     border: 1px solid var(--line);
-    border-radius: 8px;
-    padding: 16px;
+    border-radius: 10px;
+}
+
+.produto-grupo legend {
+    padding-inline: 6px;
+    font-size: 0.95rem;
+    font-weight: 700;
+}
+
+.produto-campos {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    align-items: end;
+    gap: 10px 12px;
+}
+
+.produto-campos-gerais {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.produto-campos-precos {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, .7fr) minmax(210px, 1.4fr);
+}
+
+.produto-nome-campo {
+    grid-column: span 2;
+}
+
+.produto-descricao-campo {
+    grid-column: 1 / -1;
+}
+
+.produto-descricao-campo textarea {
+    line-height: 1.45;
+}
+
+.produto-ajuda {
+    margin-bottom: 8px;
+    color: var(--muted);
+    font-size: 0.85rem;
+}
+
+.produto-foto,
+.produto-publicacao {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px 12px;
+}
+
+.produto-arquivo {
+    width: min(100%, 380px);
+}
+
+.produto-arquivo small {
+    font-weight: 400;
+}
+
+.produto-arquivo input[type="file"] {
+    padding: 5px;
+}
+
+.produto-arquivo input::file-selector-button {
+    padding: 6px 10px;
+    margin-inline-end: 8px;
+    border: 0;
+    border-radius: 4px;
+    background: #eee8e0;
+    color: var(--text);
+    cursor: pointer;
+}
+
+.produto-publicacao {
+    justify-content: space-between;
+}
+
+.produto-formulario .feedback {
+    min-height: 0;
+}
+
+.produto-formulario .feedback:not(:empty) {
+    margin-top: 6px;
 }
 
 .security-layout {
@@ -501,23 +588,6 @@ p {
 .checkbox-control input {
     width: auto;
     min-height: auto;
-}
-
-.upload-control {
-    display: grid;
-    gap: 6px;
-    color: var(--muted);
-    font-size: 0.9rem;
-    font-weight: 700;
-}
-
-.upload-control .small-button {
-    width: 100%;
-    justify-content: center;
-}
-
-.file-input-hidden {
-    display: none;
 }
 
 .table-shell {
@@ -1261,7 +1331,6 @@ tr:last-child td {
     .stats-grid,
     .dashboard-grid,
     .dashboard-actions,
-    .product-form,
     .order-form,
     .modal-grid,
     .security-layout,
@@ -1310,22 +1379,18 @@ tr:last-child td {
 }
 
 @media (min-width: 861px) and (max-width: 1180px) {
-    .product-form {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-
     .order-form {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
-    .product-form button,
     .order-form button {
         width: 100%;
     }
 }
 
 /* Detalhes do pedido: o dialog cuida do foco e do fechamento com Esc. */
-.pedido-dialog {
+.pedido-dialog,
+.produto-dialog {
     width: min(760px, calc(100% - 32px));
     max-height: calc(100dvh - 32px);
     padding: 0;
@@ -1336,7 +1401,16 @@ tr:last-child td {
     overflow-y: auto;
 }
 
-.pedido-dialog::backdrop {
+.produto-dialog {
+    width: min(880px, calc(100% - 32px));
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    box-shadow: var(--shadow);
+    scrollbar-gutter: stable;
+}
+
+.pedido-dialog::backdrop,
+.produto-dialog::backdrop {
     background: rgba(31, 28, 24, 0.38);
 }
 
@@ -1563,10 +1637,9 @@ tr:last-child td {
 body { overflow-wrap: anywhere; }
 input, select, textarea { min-width: 0; max-width: 100%; font-size: 1rem; }
 button, .small-button { max-width: 100%; white-space: normal; padding-block: 8px; }
-label, .view-section, .product-form > *, .order-form > *, .modal-grid > *,
+label, .view-section, .order-form > *, .modal-grid > *,
 .dashboard-panel, .security-layout > *, .modal-panel > *, .pedido-secao,
 .cliente-metrica-card, .pix-confirmacao-grid > div > * { min-width: 0; }
-.product-form > label:first-child { grid-column: 1 / -1; }
 .security-status-line { flex-wrap: wrap; }
 .security-status-line > * { min-width: 0; }
 .table-scroll-hint { display: none; color: var(--muted); font-size: .85rem; margin: 8px 0; }
@@ -1594,7 +1667,7 @@ label, .view-section, .product-form > *, .order-form > *, .modal-grid > *,
     input[type="checkbox"] { min-height: auto; width: 18px; height: 18px; flex-shrink: 0; }
 }
 @media (min-width: 601px) and (max-width: 860px) {
-    .product-form, .order-form, .modal-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .order-form, .modal-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .field-wide { grid-column: 1 / -1; }
 }
 @media (max-width: 600px) {
@@ -1731,7 +1804,6 @@ th { white-space: nowrap; }
 .admin-disclosure[open] > summary::after { content: "−"; }
 .admin-disclosure > summary span { margin-left: auto; color: var(--muted); font-size: .85rem; font-weight: 400; }
 .admin-disclosure[open] > summary { margin-bottom: 14px; }
-.admin-disclosure .product-form { margin: 0; }
 .admin-disclosure:focus-visible, .admin-disclosure > summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 @media (max-width: 700px) { .admin-disclosure > summary span { display: none; } }
 
@@ -1747,11 +1819,30 @@ th { white-space: nowrap; }
 .stat-card, .dashboard-panel, .table-card, #produtos-view > .admin-disclosure { border-radius: 14px; }
 .stat-card { box-shadow: 0 4px 18px #24242408; }
 .modal-panel { border-radius: 16px; }
-.product-form textarea, #produto-edit-form textarea { min-height: 96px; line-height: 1.5; }
 table tbody tr:hover { background: #faf8f5; }
 button:focus-visible, a:focus-visible, summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 @media (max-width: 860px) {
     .app-view { grid-template-columns: minmax(0, 1fr); }
     .sidebar { position: static; height: auto; overflow: visible; }
     .content { padding: 16px; }
+}
+
+@media (max-width: 680px) {
+    .produto-campos {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .produto-nome-campo {
+        grid-column: 1 / -1;
+    }
+
+    .produto-formulario-edicao {
+        padding: 12px;
+    }
+}
+
+@media (max-width: 500px) {
+    .produto-envio-campo {
+        grid-column: 1 / -1;
+    }
 }

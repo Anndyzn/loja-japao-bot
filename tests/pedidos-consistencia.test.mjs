@@ -708,7 +708,15 @@ test('contas de clientes e checkout autenticado via HTTP', async t => {
         });
 
         await t.test('categorias permitem classificar, filtrar, editar e remover sem perder dados',async()=>{
-            const categorias=await request('/produtos/categorias');assert.equal(categorias.status,200);assert.equal(categorias.body.length,7);
+            const categorias=await request('/produtos/categorias');
+            assert.equal(categorias.status,200);
+            assert.deepEqual(categorias.body.filter(c => !c.legado).map(c => c.valor), [
+                'skincare', 'maquiagem', 'cuidados_pessoais', 'doces_snacks', 'alimentos_bebidas',
+                'anime_colecionaveis', 'acessorios', 'outros'
+            ]);
+            assert.deepEqual(categorias.body.filter(c => c.legado).map(c => c.valor), [
+                'action_figures', 'eletronicos', 'comidas_doces', 'maquiagens_beleza', 'casa_papelaria', 'moda_acessorios'
+            ]);
             const dadosProduto={nome:'Produto categoria teste',preco:22,estoque:4,categoria:'comidas_doces'};
             assert.equal((await post('/produtos',dadosProduto)).status,401);
             const a=await post('/produtos',dadosProduto,undefined,{admin:true});assert.equal(a.status,201);assert.equal(a.body.categoria,'comidas_doces');assert.equal(a.body.categoriaNome,'Comidas e doces');
@@ -731,6 +739,58 @@ test('contas de clientes e checkout autenticado via HTTP', async t => {
             const semCategoria=await request('/produtos?categoria=sem_categoria&limite=50');assert.ok(semCategoria.body.dados.some(p=>p.id===a.body.id));
             assert.equal((await request('/produtos?categoria=comidas_doces')).body.total,1);
         });
+        await t.test('detalhes opcionais são editáveis e o custo aparece apenas para o admin', async () => {
+            const dadosProduto = { nome: 'Produto com detalhes de teste', preco: 29.9, estoque: 4 };
+            const legado = await post('/produtos', dadosProduto, undefined, { admin: true });
+            assert.equal(legado.status, 201);
+            for (const campo of ['marca', 'conteudo', 'validade', 'precoCusto']) {
+                assert.equal(legado.body[campo], null);
+            }
+
+            const detalhes = { marca: 'Marca Teste', conteudo: '15 ml', validade: '2028-02-29', precoCusto: 12.75 };
+            const novo = await post('/produtos', { ...dadosProduto, ...detalhes, marca: ' Marca Teste ', categoria: 'skincare' }, undefined, { admin: true });
+            assert.equal(novo.status, 201);
+            assert.equal(novo.body.categoriaNome, 'Skincare');
+            const rota = `/produtos/${novo.body.id}`;
+            const lista = '/produtos?nome=' + encodeURIComponent(dadosProduto.nome);
+            const admin = await request(rota, { admin: true });
+            assert.equal(admin.status, 200);
+            for (const [campo, valor] of Object.entries(detalhes)) assert.equal(admin.body[campo], valor);
+            assert.equal(admin.headers.get('cache-control'), 'no-store');
+            const listaAdmin = await request(lista, { admin: true });
+            assert.equal(listaAdmin.body.dados.find(p => p.id === novo.body.id).precoCusto, 12.75);
+
+            const publico = await request(rota);
+            assert.equal(publico.status, 200);
+            assert.equal(publico.body.marca, detalhes.marca);
+            assert.equal(publico.body.conteudo, detalhes.conteudo);
+            assert.equal(publico.body.validade, detalhes.validade);
+            assert.equal(Object.hasOwn(publico.body, 'precoCusto'), false);
+            const listaPublica = await request(lista + '&incluirCusto=true');
+            assert.equal(listaPublica.status, 200);
+            assert.equal(listaPublica.body.dados.length, 2);
+            for (const produto of listaPublica.body.dados) assert.equal(Object.hasOwn(produto, 'precoCusto'), false);
+            const skincare = await request(lista + '&categoria=skincare');
+            assert.deepEqual(skincare.body.dados.map(p => p.id), [novo.body.id]);
+            assert.equal((await request(rota, { headers: { 'X-Loja-Admin': '1' } })).status, 401);
+
+            const editar = (body, admin = true) => request(rota, { method: 'PATCH', body, admin });
+            assert.equal((await editar({ precoCusto: 9 }, false)).status, 401);
+            for (const invalido of [{ marca: 12 }, { conteudo: 'x'.repeat(81) }, { validade: '2027-02-29' },
+                { precoCusto: -1 }, { precoCusto: 10.001 }, { precoCusto: 100000000 }, { precoCusto: '12,75' }]) {
+                assert.equal((await editar(invalido)).status, 400);
+            }
+            const alterado = await editar({ marca: 'Marca Nova', validade: null, precoCusto: 0 });
+            assert.equal(alterado.status, 200);
+            assert.equal(alterado.body.marca, 'Marca Nova');
+            assert.equal(alterado.body.validade, null);
+            assert.equal(alterado.body.precoCusto, 0);
+            assert.equal(alterado.body.conteudo, '15 ml');
+            assert.equal(alterado.body.estoque, 4);
+            assert.equal(alterado.body.preco, 29.9);
+            assert.equal((await editar({ precoCusto: null })).body.precoCusto, null);
+        });
+
         await t.test('produtos internos ficam disponíveis apenas para o admin autenticado',async()=>{
             const criado=await post('/produtos',{
                 nome:'Produto interno de teste',preco:49.9,estoque:2,publicadoNaLoja:false

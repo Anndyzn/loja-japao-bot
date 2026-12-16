@@ -23,11 +23,11 @@ const senhaFeedback = document.querySelector("#senha-feedback");
 const adminLogadoInfo = document.querySelector("#admin-logado-info");
 const sistemaStatus = document.querySelector("#sistema-status");
 const produtoForm = document.querySelector("#produto-form");
+const produtoSubmit = produtoForm.querySelector('button[type="submit"]');
+const produtoFormFeedback = document.querySelector("#produto-form-feedback");
 const produtoCategoria = document.querySelector("#produto-categoria");
-const produtoDescricao = document.querySelector("#produto-descricao");
 const produtoCategoriaFiltro = document.querySelector("#produto-categoria-filtro");
 const produtoEditCategoria = document.querySelector("#produto-edit-categoria");
-const produtoEditDescricao = document.querySelector("#produto-edit-descricao");
 const produtoNome = document.querySelector("#produto-nome");
 const produtoPreco = document.querySelector("#produto-preco");
 const produtoEstoque = document.querySelector("#produto-estoque");
@@ -40,8 +40,7 @@ const produtoTipoEnvioFiltro = document.querySelector("#produto-tipo-envio-filtr
 const produtoEstoqueBaixoFiltro = document.querySelector("#produto-estoque-baixo-filtro");
 const produtoFiltrosLimpar = document.querySelector("#produto-filtros-limpar");
 const produtoMedidasIncompletasFiltro = document.querySelector("#produto-medidas-incompletas-filtro");
-const produtoImagemBotao = document.querySelector("#produto-imagem-botao");
-const produtoImagemArquivo = document.querySelector("#produto-imagem-arquivo");
+const camposMedidasProduto = ["pesoKg", "alturaCm", "larguraCm", "comprimentoCm"];
 const produtosTbody = document.querySelector("#produtos-tbody");
 const produtoListaResumo = document.querySelector("#produto-lista-resumo");
 const clientesTbody = document.querySelector("#clientes-tbody");
@@ -111,12 +110,10 @@ const solicitacaoFiltroContexto = document.querySelector("#solicitacao-filtro-co
 const solicitacaoListaResumo = document.querySelector("#solicitacao-lista-resumo");
 const produtoModal = document.querySelector("#produto-modal");
 const produtoEditForm = document.querySelector("#produto-edit-form");
+const produtoEditSubmit = produtoEditForm.querySelector('button[type="submit"]');
+const produtoEditFeedback = document.querySelector("#produto-edit-feedback");
 const produtoEditId = document.querySelector("#produto-edit-id");
-const produtoEditNome = document.querySelector("#produto-edit-nome");
-const produtoEditPreco = document.querySelector("#produto-edit-preco");
-const produtoEditEstoque = document.querySelector("#produto-edit-estoque");
-const produtoEditPublicadoNaLoja = document.querySelector("#produto-edit-publicado-na-loja");
-const produtoEditTipoEnvio = document.querySelector("#produto-edit-tipo-envio");
+const produtoEditFotoAtual = document.querySelector("#produto-edit-foto-atual");
 const produtoEditCancelar = document.querySelector("#produto-edit-cancelar");
 const clienteModal = document.querySelector("#cliente-modal");
 const clienteModalTitulo = document.querySelector("#cliente-modal-titulo");
@@ -1102,6 +1099,7 @@ async function apiFetch(caminho, opcoes = {}) {
 }
 
 function mostrarLogin() {
+    if (produtoModal.open) fecharModalProduto();
     novidadesAdmin.parar();
     adminLogado = null;
     senhaForm.reset();
@@ -1739,6 +1737,20 @@ function criarCelulaTipoEnvioProduto(produto) {
 }
 
 let categoriasProdutosCarregadas = null;
+
+function agruparOpcoesCategoria(categorias) {
+    const grupos = [];
+    for (const [legado, rotulo] of [[false, "Categorias da loja"], [true, "Categorias anteriores"]]) {
+        const itens = categorias.filter(categoria => Boolean(categoria.legado) === legado);
+        if (!itens.length) continue;
+        const grupo = document.createElement("optgroup");
+        grupo.label = rotulo;
+        grupo.append(...itens.map(categoria => new Option(categoria.nome, categoria.valor)));
+        grupos.push(grupo);
+    }
+    return grupos;
+}
+
 async function carregarCategoriasProdutos() {
     if (!categoriasProdutosCarregadas) {
         categoriasProdutosCarregadas = apiFetch("/produtos/categorias").then(categorias => {
@@ -1747,7 +1759,7 @@ async function carregarCategoriasProdutos() {
                 const iniciais = campo === produtoCategoriaFiltro
                     ? [new Option("Todas", ""), new Option("Sem categoria", "sem_categoria")]
                     : [new Option("Sem categoria", "")];
-                campo.replaceChildren(...iniciais, ...categorias.map(c => new Option(c.nome, c.valor)));
+                campo.replaceChildren(...iniciais, ...agruparOpcoesCategoria(categorias));
                 campo.value = valor;
             }
         }).catch(erro => { categoriasProdutosCarregadas = null; throw erro; });
@@ -1809,21 +1821,23 @@ function criarLinhaProduto(produto) {
     return tr;
 }
 
-async function enviarFotoProduto(produtoId, arquivo) {
-    if (!arquivo || arquivo.size === 0) {
-        return;
-    }
+async function prepararFotoProduto(arquivo) {
+    if (!arquivo) return undefined;
+    if (arquivo.size === 0) throw new Error("Escolha um arquivo de imagem que não esteja vazio.");
 
     if (!["image/jpeg", "image/png", "image/webp"].includes(arquivo.type)) {
         throw new Error("Imagem deve ser JPG, PNG ou WEBP");
     }
 
     if (arquivo.size > 3 * 1024 * 1024) {
-        throw new Error("Imagem deve ter no maximo 3MB");
+        throw new Error("A imagem deve ter até 3 MB.");
     }
 
-    const imagem = await arquivoParaBase64(arquivo);
+    return arquivoParaBase64(arquivo);
+}
 
+async function enviarFotoProduto(produtoId, imagem) {
+    if (!imagem) return;
     await apiFetch(`/produtos/${produtoId}/imagem`, {
         method: "POST",
         body: JSON.stringify({
@@ -1845,7 +1859,8 @@ function selecionarFotoProduto(produto) {
         }
 
         try {
-            await enviarFotoProduto(produto.id, arquivo);
+            const imagem = await prepararFotoProduto(arquivo);
+            await enviarFotoProduto(produto.id, imagem);
             setFeedback(appFeedback, "Foto do produto atualizada", "success");
             await carregarProdutos();
         } catch (erro) {
@@ -1872,30 +1887,35 @@ async function removerFotoProduto(produto) {
 }
 
 function abrirModalProduto(produto) {
+    setFeedback(produtoEditFeedback, "");
     // Preserva a classificação mesmo se o modal abrir antes da lista de categorias.
     if (produto.categoria && !Array.from(produtoEditCategoria.options).some(opcao => opcao.value === produto.categoria)) {
         produtoEditCategoria.add(new Option(produto.categoriaNome || produto.categoria, produto.categoria));
     }
     produtoEditCategoria.value = produto.categoria ?? "";
-    void carregarCategoriasProdutos().catch(erro => setFeedback(appFeedback, erro.message, "error"));
+    void carregarCategoriasProdutos().catch(erro => setFeedback(produtoEditFeedback, erro.message, "error"));
     produtoEditId.value = String(produto.id);
-    produtoEditNome.value = produto.nome;
-    produtoEditDescricao.value = produto.descricao ?? "";
-    produtoEditPreco.value = String(produto.preco);
-    for (const campo of ["pesoKg", "alturaCm", "larguraCm", "comprimentoCm"]) {
+    const camposEditaveis = ["nome", "marca", "conteudo", "validade", "descricao", "estoque", ...camposMedidasProduto];
+    for (const campo of camposEditaveis) {
         produtoEditForm.elements[campo].value = produto[campo] ?? "";
     }
-    produtoEditEstoque.value = String(produto.estoque);
-    produtoEditPublicadoNaLoja.checked = produto.publicadoNaLoja;
-    produtoEditTipoEnvio.value = produto.tipoEnvio ?? "nacional";
+    produtoEditForm.elements.preco.value = produto.preco.toFixed(2);
+    produtoEditForm.elements.precoCusto.value = produto.precoCusto?.toFixed(2) ?? "";
+    produtoEditForm.elements.publicadoNaLoja.checked = produto.publicadoNaLoja;
+    produtoEditForm.elements.tipoEnvio.value = produto.tipoEnvio ?? "nacional";
+    if (produto.imagemUrl) {
+        produtoEditFotoAtual.src = produto.imagemUrl;
+    } else {
+        produtoEditFotoAtual.removeAttribute("src");
+    }
+    produtoEditFotoAtual.classList.toggle("hidden", !produto.imagemUrl);
     travarScrollPagina();
-    produtoModal.classList.remove("hidden");
-    produtoEditNome.focus();
+    produtoModal.showModal();
 }
 
 function fecharModalProduto() {
+    produtoModal.close();
     produtoEditForm.reset();
-    produtoModal.classList.add("hidden");
     liberarScrollPagina();
 }
 
@@ -1942,6 +1962,8 @@ async function preencherProdutoPorSolicitacao(solicitacao) {
     trocarView("produtos");
     await carregarView();
     document.querySelector("#produto-cadastro").open = true;
+    produtoForm.reset();
+    setFeedback(produtoFormFeedback, "");
     produtoNome.value = solicitacao.nomeProduto;
     produtoPreco.value = String(solicitacao.valorCotado ?? "");
     produtoEstoque.value = "";
@@ -2100,7 +2122,7 @@ async function excluirProduto(produto) {
     const confirmou = window.confirm(
         "Excluir " + produto.nome + "?\n\n" +
         "Se este produto ja tiver pedidos vinculados, o sistema vai bloquear a exclusao. " +
-        "Nesse caso, edite o produto e desmarque Publicado na loja."
+        "Nesse caso, edite o produto e desmarque Visível na loja."
     );
 
     if (!confirmou) {
@@ -4494,35 +4516,52 @@ senhaForm.addEventListener("submit", async (evento) => {
     }
 });
 
-function lerMedidasProduto(form) {
-    return Object.fromEntries(["pesoKg", "alturaCm", "larguraCm", "comprimentoCm"].map(campo => [campo, form.elements[campo].value === "" ? null : Number(form.elements[campo].value)]));
+function lerDadosProduto(form) {
+    const campos = form.elements;
+    const nome = campos.nome.value.trim();
+    if (!nome) {
+        campos.nome.focus();
+        throw new Error("Informe o nome do produto.");
+    }
+
+    const dados = {
+        nome,
+        categoria: campos.categoria.value || null,
+        marca: campos.marca.value.trim() || null,
+        conteudo: campos.conteudo.value.trim() || null,
+        validade: campos.validade.value || null,
+        descricao: campos.descricao.value.trim() || null,
+        precoCusto: campos.precoCusto.value === "" ? null : campos.precoCusto.valueAsNumber,
+        preco: campos.preco.valueAsNumber,
+        estoque: campos.estoque.valueAsNumber,
+        publicadoNaLoja: campos.publicadoNaLoja.checked,
+        tipoEnvio: campos.tipoEnvio.value
+    };
+    for (const campo of camposMedidasProduto) {
+        const medida = campos[campo];
+        dados[campo] = medida.value === "" ? null : medida.valueAsNumber;
+    }
+    return dados;
 }
 
 produtoForm.addEventListener("submit", async (evento) => {
     evento.preventDefault();
-    const formData = new FormData(produtoForm);
+    if (produtoSubmit.disabled) return;
     const solicitacaoOrigem = produtoOrigemSolicitacao;
+    let produto;
+    produtoSubmit.disabled = true;
+    setFeedback(produtoFormFeedback, "Cadastrando produto…");
 
     try {
-        const produto = await apiFetch("/produtos", {
+        const dados = lerDadosProduto(produtoForm);
+        const imagem = await prepararFotoProduto(produtoForm.elements.imagemArquivo.files[0]);
+        produto = await apiFetch("/produtos", {
             method: "POST",
-            body: JSON.stringify({
-                categoria: produtoCategoria.value || null,
-                descricao: produtoDescricao.value.trim() || null,
-                nome: String(formData.get("nome")),
-                preco: Number(formData.get("preco")),
-                estoque: Number(formData.get("estoque")),
-                publicadoNaLoja: produtoPublicadoNaLoja.checked,
-                tipoEnvio: produtoTipoEnvio.value,
-                ...lerMedidasProduto(produtoForm)
-            })
+            body: JSON.stringify(dados)
         });
-
-        const arquivo = formData.get("imagemArquivo");
-
-        if (arquivo instanceof File && arquivo.size > 0) {
-            await enviarFotoProduto(produto.id, arquivo);
-        }
+        produtoForm.reset();
+        limparOrigemProdutoSolicitacao();
+        invalidarDadosFormularioPedido();
 
         if (solicitacaoOrigem) {
             await apiFetch("/solicitacoes/" + solicitacaoOrigem.id + "/produto", {
@@ -4533,32 +4572,26 @@ produtoForm.addEventListener("submit", async (evento) => {
             });
         }
 
-        produtoForm.reset();
-        produtoTipoEnvio.value = "nacional";
-        produtoImagemBotao.textContent = "Escolher arquivo";
-        limparOrigemProdutoSolicitacao();
-        invalidarDadosFormularioPedido();
+        await enviarFotoProduto(produto.id, imagem);
 
         if (solicitacaoOrigem) {
+            setFeedback(produtoFormFeedback, "");
             trocarView("solicitacoes");
             await carregarView();
             setFeedback(appFeedback, "Produto interno cadastrado. Depois da confirmacao do cliente, prepare o pedido.", "success");
             return;
         }
 
-        setFeedback(appFeedback, "Produto cadastrado", "success");
         await carregarProdutos();
+        setFeedback(produtoFormFeedback, "Produto cadastrado.", "success");
     } catch (erro) {
-        setFeedback(appFeedback, erro.message, "error");
+        if (erro.sessaoEncerrada) return;
+        const mensagem = produto ? `Produto #${produto.id} cadastrado. ${erro.message}` : erro.message;
+        setFeedback(produtoFormFeedback, mensagem, "error");
+        if (produto && activeView === "produtos") await carregarProdutos().catch(() => {});
+    } finally {
+        produtoSubmit.disabled = false;
     }
-});
-
-produtoImagemBotao.addEventListener("click", () => {
-    produtoImagemArquivo.click();
-});
-
-produtoImagemArquivo.addEventListener("change", () => {
-    produtoImagemBotao.textContent = produtoImagemArquivo.files?.length ? "Foto selecionada" : "Escolher arquivo";
 });
 
 produtoFiltrosForm.addEventListener("submit", async (evento) => {
@@ -4625,52 +4658,41 @@ clienteEnderecoIncompletoFiltro.addEventListener("change", async () => {
 
 produtoEditCancelar.addEventListener("click", fecharModalProduto);
 
-produtoModal.addEventListener("click", (evento) => {
-    if (evento.target === produtoModal) {
-        evento.preventDefault();
-        evento.stopPropagation();
-    }
+produtoModal.addEventListener("cancel", (evento) => {
+    evento.preventDefault();
+    if (!produtoEditSubmit.disabled) fecharModalProduto();
 });
 
 produtoEditForm.addEventListener("submit", async (evento) => {
     evento.preventDefault();
+    if (produtoEditSubmit.disabled) return;
 
     const id = Number(produtoEditId.value);
-    const nome = produtoEditNome.value.trim();
-    const preco = Number(produtoEditPreco.value);
-    const estoque = Number(produtoEditEstoque.value);
-
-    if (!nome) {
-        setFeedback(appFeedback, "Nome deve ser preenchido", "error");
-        return;
-    }
-
-    if (!Number.isFinite(preco) || preco <= 0 || !Number.isInteger(estoque) || estoque < 0) {
-        setFeedback(appFeedback, "Preco ou estoque invalido", "error");
-        return;
-    }
+    let dadosSalvos = false;
+    produtoEditSubmit.disabled = true;
+    produtoEditCancelar.disabled = true;
+    setFeedback(produtoEditFeedback, "Salvando alterações…");
 
     try {
+        const dados = lerDadosProduto(produtoEditForm);
+        const imagem = await prepararFotoProduto(produtoEditForm.elements.imagemArquivo.files[0]);
         await apiFetch(`/produtos/${id}`, {
             method: "PATCH",
-            body: JSON.stringify({
-                nome,
-                preco,
-                estoque,
-                categoria: produtoEditCategoria.value || null,
-                descricao: produtoEditDescricao.value.trim() || null,
-                publicadoNaLoja: produtoEditPublicadoNaLoja.checked,
-                tipoEnvio: produtoEditTipoEnvio.value,
-                ...lerMedidasProduto(produtoEditForm)
-            })
+            body: JSON.stringify(dados)
         });
-
+        dadosSalvos = true;
+        invalidarDadosFormularioPedido();
+        await enviarFotoProduto(id, imagem);
+        await carregarProdutos();
         fecharModalProduto();
         setFeedback(appFeedback, "Produto atualizado", "success");
-        invalidarDadosFormularioPedido();
-        await carregarProdutos();
     } catch (erro) {
-        setFeedback(appFeedback, erro.message, "error");
+        if (erro.sessaoEncerrada) return;
+        const mensagem = dadosSalvos ? `Dados do produto salvos. ${erro.message}` : erro.message;
+        setFeedback(produtoEditFeedback, mensagem, "error");
+    } finally {
+        produtoEditSubmit.disabled = false;
+        produtoEditCancelar.disabled = false;
     }
 });
 

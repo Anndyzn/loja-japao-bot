@@ -65,55 +65,77 @@
 
                 <section id="produtos-view" class="view-section hidden">
                     <details id="produto-cadastro" class="admin-disclosure">
-                        <summary>Cadastrar produto <span>Abra para incluir um item no catalogo</span></summary>
-                    <form id="produto-form" class="product-form">
-                        <label>
-                            Nome
-                            <input id="produto-nome" name="nome" type="text" required>
-                        </label>
-                        <label>Categoria
-                            <select id="produto-categoria" name="categoria"><option value="">Sem categoria</option></select>
-                        </label>
-                        <label class="field-wide">Descrição para a loja
-                            <textarea id="produto-descricao" name="descricao" rows="3" maxlength="2000" placeholder="Conte o que é o produto, tamanho, sabor, conteúdo e informações úteis para a compra."></textarea>
-                        </label>
+                        <summary>Cadastrar produto</summary>
+                        <form id="produto-form" class="produto-formulario">
+                            <fieldset class="produto-grupo">
+                                <legend>Informações gerais</legend>
+                                <div class="produto-campos produto-campos-gerais">
+                                    <label class="produto-nome-campo">Nome do produto
+                                        <input id="produto-nome" name="nome" type="text" required>
+                                    </label>
+                                    <label>Categoria
+                                        <select id="produto-categoria" name="categoria"><option value="">Sem categoria</option></select>
+                                    </label>
+                                    <label>Marca <input name="marca" type="text" maxlength="120"></label>
+                                    <label>Conteúdo <input name="conteudo" type="text" maxlength="80" placeholder="Ex. 15 ml ou 100 g"></label>
+                                    <label>Validade <input name="validade" type="date" min="0001-01-01" max="9999-12-31"></label>
+                                    <label class="produto-descricao-campo">Descrição para a loja
+                                        <textarea name="descricao" rows="2" maxlength="2000" placeholder="Detalhes do produto, modo de uso e cuidados."></textarea>
+                                    </label>
+                                </div>
+                            </fieldset>
 
-                        <label>
-                            Preco
-                            <input id="produto-preco" name="preco" type="number" min="0.01" step="0.01" required>
-                        </label>
+                            <fieldset class="produto-grupo">
+                                <legend>Preço e estoque</legend>
+                                <div class="produto-campos produto-campos-precos">
+                                    <label><span>Preço de custo (R$) <small>· Interno</small></span>
+                                        <input name="precoCusto" type="number" min="0" max="99999999.99" step="0.01">
+                                    </label>
+                                    <label>Preço de venda (R$)
+                                        <input id="produto-preco" name="preco" type="number" min="0.01" step="0.01" required>
+                                    </label>
+                                    <label>Estoque
+                                        <input id="produto-estoque" name="estoque" type="number" min="0" step="1" required>
+                                    </label>
+                                    <label class="produto-envio-campo">Tipo de envio
+                                        <select id="produto-tipo-envio" name="tipoEnvio">
+                                            <option value="nacional">Pronta entrega Brasil</option>
+                                            <option value="internacional_direto">Envio direto do Japão</option>
+                                        </select>
+                                    </label>
+                                </div>
+                            </fieldset>
 
-                        <label>
-                            Estoque
-                            <input id="produto-estoque" name="estoque" type="number" min="0" step="1" required>
-                        </label>
+                            <fieldset class="produto-grupo">
+                                <legend>Dimensões e frete</legend>
+                                <p class="produto-ajuda">Meça uma unidade já embalada para o envio.</p>
+                                <div class="produto-campos">
+                                    <label>Peso embalado (kg) <input name="pesoKg" type="number" min="0.001" max="1000" step="0.001"></label>
+                                    <label>Altura (cm) <input name="alturaCm" type="number" min="1" max="1000" step="1"></label>
+                                    <label>Largura (cm) <input name="larguraCm" type="number" min="1" max="1000" step="1"></label>
+                                    <label>Comprimento (cm) <input name="comprimentoCm" type="number" min="1" max="1000" step="1"></label>
+                                </div>
+                            </fieldset>
 
-                        <label>
-                            Tipo de envio
-                            <select id="produto-tipo-envio" name="tipoEnvio">
-                                <option value="nacional">Pronta entrega Brasil</option>
-                                <option value="internacional_direto">Envio direto do Japao</option>
-                            </select>
-                        </label>
+                            <fieldset class="produto-grupo">
+                                <legend>Fotos do produto</legend>
+                                <label class="produto-arquivo">Foto principal <small>JPG, PNG ou WEBP. Até 3 MB.</small>
+                                    <input name="imagemArquivo" type="file" accept="image/png,image/jpeg,image/webp">
+                                </label>
+                            </fieldset>
 
-<label>Peso embalado por unidade (kg)<input id="produto-pesoKg" name="pesoKg" type="number" min="0.001" max="1000" step="0.001"></label>
-                        <label>Altura (cm)<input id="produto-alturaCm" name="alturaCm" type="number" min="1" max="1000" step="1"></label>
-                        <label>Largura (cm)<input id="produto-larguraCm" name="larguraCm" type="number" min="1" max="1000" step="1"></label>
-                        <label>Comprimento (cm)<input id="produto-comprimentoCm" name="comprimentoCm" type="number" min="1" max="1000" step="1"></label>
-
-                        <div class="upload-control">
-                            <span>Foto</span>
-                            <button id="produto-imagem-botao" class="small-button" type="button">Escolher arquivo</button>
-                            <input id="produto-imagem-arquivo" class="file-input-hidden" name="imagemArquivo" type="file" accept="image/png,image/jpeg,image/webp">
-                        </div>
-
-                        <label class="checkbox-control">
-                            <input id="produto-publicado-na-loja" name="publicadoNaLoja" type="checkbox" checked>
-                            Loja
-                        </label>
-
-                        <button type="submit">Cadastrar</button>
-                    </form>
+                            <fieldset class="produto-grupo">
+                                <legend>Publicação</legend>
+                                <div class="produto-publicacao">
+                                    <label class="checkbox-control">
+                                        <input id="produto-publicado-na-loja" name="publicadoNaLoja" type="checkbox" checked>
+                                        Visível na loja
+                                    </label>
+                                    <button type="submit">Cadastrar produto</button>
+                                </div>
+                                <p id="produto-form-feedback" class="feedback" role="status"></p>
+                            </fieldset>
+                        </form>
                     </details>
 
                     <form id="produto-filtros-form" class="filters-bar">
@@ -595,60 +617,82 @@
             </section>
         </section>
 
-        <section id="produto-modal" class="modal-backdrop hidden">
-            <form id="produto-edit-form" class="modal-panel">
-                <div>
-                    <p class="eyebrow">Produto</p>
-                    <h2>Editar produto</h2>
-                </div>
-
+        <dialog id="produto-modal" class="produto-dialog" aria-labelledby="produto-modal-titulo">
+            <form id="produto-edit-form" class="produto-formulario produto-formulario-edicao">
+                <h2 id="produto-modal-titulo">Editar produto</h2>
                 <input id="produto-edit-id" name="id" type="hidden">
-                <label class="field-wide">Categoria
-                    <select id="produto-edit-categoria" name="categoria"><option value="">Sem categoria</option></select>
-                </label>
-                <label class="field-wide">Descrição para a loja
-                    <textarea id="produto-edit-descricao" name="descricao" rows="4" maxlength="2000" placeholder="Informações que o cliente verá ao abrir o produto."></textarea>
-                </label>
+                <fieldset class="produto-grupo">
+                    <legend>Informações gerais</legend>
+                    <div class="produto-campos produto-campos-gerais">
+                        <label class="produto-nome-campo">Nome do produto
+                            <input id="produto-edit-nome" name="nome" type="text" required autofocus>
+                        </label>
+                        <label>Categoria
+                            <select id="produto-edit-categoria" name="categoria"><option value="">Sem categoria</option></select>
+                        </label>
+                        <label>Marca <input name="marca" type="text" maxlength="120"></label>
+                        <label>Conteúdo <input name="conteudo" type="text" maxlength="80" placeholder="Ex. 15 ml ou 100 g"></label>
+                        <label>Validade <input name="validade" type="date" min="0001-01-01" max="9999-12-31"></label>
+                        <label class="produto-descricao-campo">Descrição para a loja
+                            <textarea name="descricao" rows="2" maxlength="2000" placeholder="Detalhes do produto, modo de uso e cuidados."></textarea>
+                        </label>
+                    </div>
+                </fieldset>
 
-                <label>
-                    Nome
-                    <input id="produto-edit-nome" name="nome" type="text" required>
-                </label>
+                <fieldset class="produto-grupo">
+                    <legend>Preço e estoque</legend>
+                    <div class="produto-campos produto-campos-precos">
+                        <label><span>Preço de custo (R$) <small>· Interno</small></span>
+                            <input name="precoCusto" type="number" min="0" max="99999999.99" step="0.01">
+                        </label>
+                        <label>Preço de venda (R$) <input name="preco" type="number" min="0.01" step="0.01" required></label>
+                        <label>Estoque <input name="estoque" type="number" min="0" step="1" required></label>
+                        <label class="produto-envio-campo">Tipo de envio
+                            <select name="tipoEnvio">
+                                <option value="nacional">Pronta entrega Brasil</option>
+                                <option value="internacional_direto">Envio direto do Japão</option>
+                            </select>
+                        </label>
+                    </div>
+                </fieldset>
 
-                <label>
-                    Preco
-                    <input id="produto-edit-preco" name="preco" type="number" min="0.01" step="0.01" required>
-                </label>
+                <fieldset class="produto-grupo">
+                    <legend>Dimensões e frete</legend>
+                    <p class="produto-ajuda">Meça uma unidade já embalada para o envio.</p>
+                    <div class="produto-campos">
+                        <label>Peso embalado (kg) <input name="pesoKg" type="number" min="0.001" max="1000" step="0.001"></label>
+                        <label>Altura (cm) <input name="alturaCm" type="number" min="1" max="1000" step="1"></label>
+                        <label>Largura (cm) <input name="larguraCm" type="number" min="1" max="1000" step="1"></label>
+                        <label>Comprimento (cm) <input name="comprimentoCm" type="number" min="1" max="1000" step="1"></label>
+                    </div>
+                </fieldset>
 
-                <label>
-                    Estoque
-                    <input id="produto-edit-estoque" name="estoque" type="number" min="0" step="1" required>
-                </label>
+                <fieldset class="produto-grupo">
+                    <legend>Fotos do produto</legend>
+                    <div class="produto-foto">
+                        <img id="produto-edit-foto-atual" class="product-thumb hidden" alt="Foto atual do produto">
+                        <label class="produto-arquivo">Foto principal <small>Escolha um arquivo se quiser atualizar a foto.</small>
+                            <input name="imagemArquivo" type="file" accept="image/png,image/jpeg,image/webp">
+                        </label>
+                    </div>
+                </fieldset>
 
-                <label class="checkbox-control">
-                    <input id="produto-edit-publicado-na-loja" name="publicadoNaLoja" type="checkbox">
-                    Publicado na loja
-                </label>
-
-                <label>
-                    Tipo de envio
-                    <select id="produto-edit-tipo-envio" name="tipoEnvio">
-                        <option value="nacional">Pronta entrega Brasil</option>
-                        <option value="internacional_direto">Envio direto do Japao</option>
-                    </select>
-                </label>
-
-                <label>Peso embalado por unidade (kg)<input id="produto-edit-pesoKg" name="pesoKg" type="number" min="0.001" max="1000" step="0.001"></label>
-                        <label>Altura (cm)<input id="produto-edit-alturaCm" name="alturaCm" type="number" min="1" max="1000" step="1"></label>
-                        <label>Largura (cm)<input id="produto-edit-larguraCm" name="larguraCm" type="number" min="1" max="1000" step="1"></label>
-                        <label>Comprimento (cm)<input id="produto-edit-comprimentoCm" name="comprimentoCm" type="number" min="1" max="1000" step="1"></label>
-
-                <div class="modal-actions">
-                    <button id="produto-edit-cancelar" class="small-button" type="button">Cancelar</button>
-                    <button type="submit">Salvar</button>
-                </div>
+                <fieldset class="produto-grupo">
+                    <legend>Publicação</legend>
+                    <div class="produto-publicacao">
+                        <label class="checkbox-control">
+                            <input name="publicadoNaLoja" type="checkbox">
+                            Visível na loja
+                        </label>
+                        <div class="modal-actions">
+                            <button id="produto-edit-cancelar" class="small-button" type="button">Cancelar</button>
+                            <button type="submit">Salvar alterações</button>
+                        </div>
+                    </div>
+                    <p id="produto-edit-feedback" class="feedback" role="status"></p>
+                </fieldset>
             </form>
-        </section>
+        </dialog>
 
         <section id="cliente-modal" class="modal-backdrop hidden">
             <form id="cliente-edit-form" class="modal-panel modal-panel-wide">

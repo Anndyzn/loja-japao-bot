@@ -43,6 +43,10 @@ enum TipoEnvioPedido {
 model Produto {
   categoria String? @db.VarChar(40)
   descricao String? @db.VarChar(2000)
+  marca     String? @db.VarChar(120)
+  conteudo  String? @db.VarChar(80)
+  validade  DateTime? @db.Date
+  precoCusto Decimal? @db.Decimal(10, 2)
   id        Int          @id @default(autoincrement())
   nome      String
   preco     Decimal      @db.Decimal(10, 2)

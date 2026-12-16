@@ -54,9 +54,11 @@ export function validarAtualizacaoProduto(
     estoque: unknown,
     imagemUrl: unknown,
     publicadoNaLoja: unknown,
-    tipoEnvio: unknown
+    tipoEnvio: unknown,
+    temCamposAdicionais = false
 ) {
     if (
+        !temCamposAdicionais &&
         nome === undefined &&
         preco === undefined &&
         estoque === undefined &&
@@ -92,6 +94,57 @@ export function validarAtualizacaoProduto(
     }
 
     return undefined;
+}
+
+type DetalhesProduto = {
+    marca?: string | null;
+    conteudo?: string | null;
+    validade?: Date | null;
+    precoCusto?: number | null;
+};
+
+export function validarDetalhesProduto(body: Record<string, unknown>): { dados: DetalhesProduto } | { mensagem: string } {
+    const dados: DetalhesProduto = {};
+    const camposTexto = [
+        { campo: "marca", rotulo: "Marca", limite: 120 },
+        { campo: "conteudo", rotulo: "Conteúdo", limite: 80 }
+    ] as const;
+
+    for (const { campo, rotulo, limite } of camposTexto) {
+        const valor = body[campo];
+        if (valor === undefined) continue;
+        if (valor !== null && (typeof valor !== "string" || valor.trim().length > limite || valor.includes("\0"))) {
+            return { mensagem: `${rotulo} deve ser um texto de até ${limite} caracteres` };
+        }
+        dados[campo] = valor?.trim() || null;
+    }
+
+    const { validade, precoCusto } = body;
+    if (validade === null || validade === "") {
+        dados.validade = null;
+    } else if (validade !== undefined) {
+        const erroValidade = { mensagem: "Validade deve ser uma data válida no formato AAAA-MM-DD" };
+        if (typeof validade !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(validade) || validade.startsWith("0000-")) {
+            return erroValidade;
+        }
+        const data = new Date(`${validade}T00:00:00.000Z`);
+        if (!Number.isFinite(data.getTime()) || data.toISOString().slice(0, 10) !== validade) {
+            return erroValidade;
+        }
+        dados.validade = data;
+    }
+
+    if (precoCusto !== undefined) {
+        if (precoCusto !== null && (
+            typeof precoCusto !== "number" || !Number.isFinite(precoCusto) ||
+            precoCusto < 0 || precoCusto > 99999999.99 || Number(precoCusto.toFixed(2)) !== precoCusto
+        )) {
+            return { mensagem: "Preço de custo deve ser um valor em reais de 0 a 99999999,99, com até duas casas decimais" };
+        }
+        dados.precoCusto = precoCusto;
+    }
+
+    return { dados };
 }
 
 export function validarCriacaoCliente(

@@ -1,0 +1,5 @@
+ALTER TABLE "Produto"
+ADD COLUMN "marca" VARCHAR(120),
+ADD COLUMN "conteudo" VARCHAR(80),
+ADD COLUMN "validade" DATE,
+ADD COLUMN "precoCusto" DECIMAL(10,2);
