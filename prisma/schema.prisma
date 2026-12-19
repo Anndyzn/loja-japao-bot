@@ -57,6 +57,8 @@ model Produto {
   comprimentoCm Int?
   tipoEnvio TipoEnvioPedido @default(nacional)
   imagemUrl String?
+  imagemAdicional1Url String?
+  imagemAdicional2Url String?
   publicadoNaLoja Boolean @default(true)
   itens     ItemPedido[]
   solicitacoes SolicitacaoProduto[]

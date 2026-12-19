@@ -13,7 +13,15 @@ type FiltrosProdutos = {
     tipoEnvio?: TipoEnvioPedido | undefined;
 };
 
-type ProdutoResposta = MedidasProduto & {
+const camposImagensProduto = {
+    imagemUrl: true,
+    imagemAdicional1Url: true,
+    imagemAdicional2Url: true
+} as const;
+
+export type CampoImagemProduto = keyof typeof camposImagensProduto;
+
+type ProdutoResposta = MedidasProduto & Partial<Record<CampoImagemProduto, string>> & {
     categoria: string | null;
     categoriaNome: string;
     descricao: string | null;
@@ -26,7 +34,6 @@ type ProdutoResposta = MedidasProduto & {
     preco: number;
     precoCusto?: number | null;
     estoque: number;
-    imagemUrl?: string;
     publicadoNaLoja: boolean;
     tipoEnvio: TipoEnvioPedido;
 };
@@ -41,7 +48,7 @@ const camposPublicosProduto = {
     validade: true,
     preco: true,
     estoque: true,
-    imagemUrl: true,
+    ...camposImagensProduto,
     publicadoNaLoja: true,
     tipoEnvio: true,
     pesoKg: true,
@@ -75,8 +82,9 @@ function formatarProduto(produto: ProdutoBanco): ProdutoResposta {
         tipoEnvio: produto.tipoEnvio
     };
 
-    if (produto.imagemUrl !== null) {
-        resposta.imagemUrl = produto.imagemUrl;
+    for (const campo of Object.keys(camposImagensProduto) as CampoImagemProduto[]) {
+        const url = produto[campo];
+        if (url !== null) resposta[campo] = url;
     }
 
     if (produto.precoCusto !== undefined) {
@@ -148,30 +156,42 @@ export async function atualizarProdutoPorId(id: number, data: Prisma.ProdutoUpda
     }
 }
 
-export async function removerProdutoPorId(id: number) {
-    const produtoExiste = await prisma.produto.findUnique({
-        where: {
-            id
-        }
+export async function atualizarImagemProduto(id: number, campo: CampoImagemProduto, imagemUrl: string | null) {
+    return prisma.$transaction(async tx => {
+        const [imagensAnteriores] = await tx.$queryRaw<Pick<ProdutoBanco, CampoImagemProduto>[]>`
+            SELECT "imagemUrl", "imagemAdicional1Url", "imagemAdicional2Url"
+            FROM "Produto" WHERE "id" = ${id} FOR UPDATE
+        `;
+        if (!imagensAnteriores) return undefined;
+
+        const produto = await tx.produto.update({
+            where: { id },
+            data: { [campo]: imagemUrl },
+            select: { ...camposPublicosProduto, precoCusto: true }
+        });
+        return { produto: formatarProduto(produto), imagemAnterior: imagensAnteriores[campo] };
     });
+}
 
-    if (!produtoExiste) {
-        return false;
-    }
+export async function imagemProdutoTemReferencia(imagemUrl: string) {
+    return Boolean(await prisma.produto.findFirst({
+        where: { OR: [{ imagemUrl }, { imagemAdicional1Url: imagemUrl }, { imagemAdicional2Url: imagemUrl }] },
+        select: { id: true }
+    }));
+}
 
+export async function removerProdutoPorId(id: number) {
     try {
-        await prisma.produto.delete({
-            where: {
-                id
-            }
+        return await prisma.produto.delete({
+            where: { id },
+            select: camposImagensProduto
         });
     } catch (erro) {
-        if (typeof erro === "object" && erro !== null && "code" in erro && erro.code === "P2003") {
-            return "emUso";
+        if (erro instanceof Prisma.PrismaClientKnownRequestError) {
+            if (erro.code === "P2003") return "emUso";
+            if (erro.code === "P2025") return false;
         }
 
         throw erro;
     }
-
-    return true;
 }

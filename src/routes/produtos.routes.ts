@@ -14,8 +14,8 @@ produtosRoutes.post("/", exigirAdmin, cadastrarProduto);
 
 produtosRoutes.patch("/:id", exigirAdmin, atualizarProduto);
 
-produtosRoutes.post("/:id/imagem", exigirAdmin, enviarImagemProduto);
+produtosRoutes.post(["/:id/imagem", "/:id/imagem/:posicao"], exigirAdmin, enviarImagemProduto);
 
-produtosRoutes.delete("/:id/imagem", exigirAdmin, removerImagemProduto);
+produtosRoutes.delete(["/:id/imagem", "/:id/imagem/:posicao"], exigirAdmin, removerImagemProduto);
 
 produtosRoutes.delete("/:id", exigirAdmin, removerProduto);

@@ -119,9 +119,8 @@
 
                             <fieldset class="produto-grupo">
                                 <legend>Fotos do produto</legend>
-                                <label class="produto-arquivo">Foto principal <small>JPG, PNG ou WEBP. Até 3 MB.</small>
-                                    <input name="imagemArquivo" type="file" accept="image/png,image/jpeg,image/webp">
-                                </label>
+                                <p class="produto-ajuda">JPG, PNG ou WEBP. Até 3 MB por foto.</p>
+                                <div class="produto-fotos" data-produto-fotos></div>
                             </fieldset>
 
                             <fieldset class="produto-grupo">
@@ -669,12 +668,8 @@
 
                 <fieldset class="produto-grupo">
                     <legend>Fotos do produto</legend>
-                    <div class="produto-foto">
-                        <img id="produto-edit-foto-atual" class="product-thumb hidden" alt="Foto atual do produto">
-                        <label class="produto-arquivo">Foto principal <small>Escolha um arquivo se quiser atualizar a foto.</small>
-                            <input name="imagemArquivo" type="file" accept="image/png,image/jpeg,image/webp">
-                        </label>
-                    </div>
+                    <p class="produto-ajuda">JPG, PNG ou WEBP. Até 3 MB por foto.</p>
+                    <div class="produto-fotos" data-produto-fotos></div>
                 </fieldset>
 
                 <fieldset class="produto-grupo">
@@ -826,6 +821,21 @@
             </div>
         </dialog>
     </main>
+
+    <template id="produto-foto-template">
+        <div class="produto-foto">
+            <div class="produto-foto-previa">
+                <img class="hidden" alt="">
+                <span>Sem foto</span>
+            </div>
+            <label class="produto-arquivo">
+                <span data-foto-titulo></span>
+                <input type="file" accept="image/png,image/jpeg,image/webp">
+            </label>
+            <button class="small-button hidden" type="button">Remover foto</button>
+            <p class="feedback" role="status"></p>
+        </div>
+    </template>
 
     <script src="/admin/app.js" type="module"></script>
 </body>

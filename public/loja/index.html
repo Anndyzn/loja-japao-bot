@@ -42,7 +42,10 @@
         <section id="produto-detalhe" class="product-detail-page hidden" aria-labelledby="detail-name">
             <a id="detail-back" class="detail-back" href="/loja">← Voltar aos produtos</a>
             <div class="detail-layout">
-                <div id="detail-media" class="detail-media"></div>
+                <div class="detail-gallery">
+                    <div id="detail-media" class="detail-media"></div>
+                    <div id="detail-thumbnails" class="detail-thumbnails hidden" role="group" aria-label="Fotos do produto"></div>
+                </div>
                 <div class="detail-info">
                     <p id="detail-category" class="eyebrow"></p>
                     <h1 id="detail-name" tabindex="-1"></h1>
@@ -85,7 +88,7 @@
             </div>
 
             <div id="products-grid" class="products-grid"></div>
-            <button id="show-all-products" class="ghost-button catalog-show-all hidden" type="button">Ver todos os produtos</button>
+            <button id="load-more-products" class="ghost-button catalog-load-more hidden" type="button" aria-controls="products-grid">Carregar mais produtos</button>
             <p id="store-feedback" class="feedback" role="status"></p>
             <p class="store-support" data-atendimento-texto></p>
         </section>

@@ -421,7 +421,6 @@ p {
     font-size: 0.85rem;
 }
 
-.produto-foto,
 .produto-publicacao {
     display: flex;
     align-items: center;
@@ -429,12 +428,44 @@ p {
     gap: 10px 12px;
 }
 
-.produto-arquivo {
-    width: min(100%, 380px);
+.produto-fotos {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
 }
 
-.produto-arquivo small {
-    font-weight: 400;
+.produto-foto {
+    display: grid;
+    align-content: start;
+    gap: 8px;
+    min-width: 0;
+    padding: 8px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+}
+
+.produto-foto-previa {
+    position: relative;
+    display: grid;
+    place-items: center;
+    height: 76px;
+    border-radius: 6px;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--muted);
+    font-size: .85rem;
+}
+
+.produto-foto-previa img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+
+.produto-foto .small-button {
+    justify-self: start;
 }
 
 .produto-arquivo input[type="file"] {
@@ -1844,5 +1875,9 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 3px soli
 @media (max-width: 500px) {
     .produto-envio-campo {
         grid-column: 1 / -1;
+    }
+
+    .produto-fotos {
+        grid-template-columns: minmax(0, 1fr);
     }
 }

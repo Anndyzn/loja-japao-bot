@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdtemp, rmdir } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, rmdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test, after, mock } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,6 +11,8 @@ const nome=process.env.CONSISTENCIA_DATABASE_NAME;
 if(!/^loja_japao_test_[a-f0-9]{32}$/.test(nome??'') || new URL(process.env.DATABASE_URL).pathname!=='/'+nome) {
     throw Error('Execute npm run test:consistencia para usar um banco temporario isolado.');
 }
+const uploadsTeste = await mkdtemp(join(tmpdir(), 'loja-galeria-teste-'));
+process.env.UPLOADS_DIR = uploadsTeste;
 const {prisma}=await import('../src/lib/prisma.ts');
 const {criarPedido:criarPedidoReal,atualizarStatusPedidoPorId:status,atualizarRastreioPedidoPorId:rastreio,obterPedidoPorId}=await import('../src/services/pedidos.service.ts');
 const {solicitarPosVenda,atualizarPosVenda}=await import('../src/services/pos-venda.service.ts');
@@ -30,7 +32,13 @@ async function criarPedido(clienteId,itens,observacao) {
     const token=assinarCotacaoFrete(freteTeste,itens.map(i=>({produto:produtos.find(p=>p.id===i.produtoId),quantidade:i.quantidade})),clienteAtual.cep).token;
     return criarPedidoReal(clienteId,itens,observacao,{freteToken:token});
 }
-after(async()=>{await prisma.$disconnect();});
+after(async () => {
+    await prisma.$disconnect();
+    const caminho = resolve(uploadsTeste);
+    assert.equal(dirname(caminho), resolve(tmpdir()));
+    assert.match(basename(caminho), /^loja-galeria-teste-[\w-]+$/);
+    await rm(caminho, { recursive: true, force: true });
+});
 const cliente=await prisma.cliente.create({data:{nome:'Cliente teste',telefone:'11999990000',endereco:'Rua teste',cep:'01001000',numero:'1',bairro:'Centro',cidade:'Sao Paulo',estado:'SP'}});
 async function produto(estoque=5){return prisma.produto.create({data:{nome:'Produto teste',preco:10,estoque,pesoKg:0.2,alturaCm:5,larguraCm:12,comprimentoCm:18}});}
 async function criar(p,quantidade=1){return criarPedido(cliente.id,[{produtoId:p.id,quantidade}],undefined);}
@@ -376,7 +384,7 @@ test('contas de clientes e checkout autenticado via HTTP', async t => {
     const {tratarErros,tratarRotaNaoEncontrada}=await import('../src/middlewares/erros.middleware.ts');
     const {hashTokenCliente,entrarContaCliente,criarSessaoCliente}=await import('../src/services/conta-cliente.service.ts');
     const {limitarEscritaPublica}=await import('../src/middlewares/rate-limit.middleware.ts');
-    const app=express();app.use(express.json());
+    const app=express();app.use(express.json({limit:'8mb'}));
     app.post('/teste-limite-publico',limitarEscritaPublica,(_req,res)=>res.json({ok:true}));
     // IPs distintos isolam os cenarios do limitador; so este servidor de teste confia no header.
     app.set('trust proxy',true);
@@ -789,6 +797,52 @@ test('contas de clientes e checkout autenticado via HTTP', async t => {
             assert.equal(alterado.body.estoque, 4);
             assert.equal(alterado.body.preco, 29.9);
             assert.equal((await editar({ precoCusto: null })).body.precoCusto, null);
+        });
+
+        await t.test('galeria preserva a capa existente e troca ou remove cada foto separadamente', async () => {
+            const item = await produto();
+            const rota = '/produtos/' + item.id;
+            const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMB/6unOuoAAAAASUVORK5CYII=', 'base64');
+            const imagem = 'data:image/png;base64,' + png.toString('base64');
+            const enviar = (posicao, admin = true, dados = imagem) => request(rota + '/imagem' + posicao, { admin, body: { imagem: dados } });
+            const pasta = join(uploadsTeste, 'produtos');
+            const arquivo = url => join(pasta, basename(url));
+
+            const capa = await enviar('');
+            assert.equal(capa.status, 200);
+            assert.deepEqual(await readFile(arquivo(capa.body.imagemUrl)), png);
+            assert.equal((await enviar('/adicional1', false)).status, 401);
+            assert.equal((await enviar('/adicional3')).status, 400);
+            assert.equal((await enviar('/adicional1', true, 'data:image/png;base64,dGVzdGU=')).status, 400);
+
+            const grande = Buffer.alloc(3 * 1024 * 1024 + 1);
+            png.copy(grande);
+            assert.equal((await enviar('/adicional1', true, 'data:image/png;base64,' + grande.toString('base64'))).status, 400);
+
+            assert.equal((await enviar('/adicional1')).status, 200);
+            assert.equal((await enviar('/adicional2')).status, 200);
+            const duasTrocas = await Promise.all([enviar('/adicional1'), enviar('/adicional1')]);
+            assert.ok(duasTrocas.every(resposta => resposta.status === 200));
+
+            const galeria = (await request(rota)).body;
+            assert.equal(galeria.imagemUrl, capa.body.imagemUrl);
+            for (const url of [galeria.imagemUrl, galeria.imagemAdicional1Url, galeria.imagemAdicional2Url]) {
+                assert.deepEqual(await readFile(arquivo(url)), png);
+            }
+            const arquivosDoProduto = (await readdir(pasta)).filter(nome => nome.startsWith('produto-' + item.id + '-'));
+            assert.equal(arquivosDoProduto.length, 3);
+
+            const removida = await request(rota + '/imagem/adicional1', { admin: true, method: 'DELETE' });
+            assert.equal(removida.status, 200);
+            assert.equal(removida.body.imagemUrl, galeria.imagemUrl);
+            assert.equal(removida.body.imagemAdicional2Url, galeria.imagemAdicional2Url);
+            assert.equal(removida.body.imagemAdicional1Url, undefined);
+            await assert.rejects(readFile(arquivo(galeria.imagemAdicional1Url)), { code: 'ENOENT' });
+
+            assert.equal((await request(rota, { admin: true, method: 'DELETE' })).status, 200);
+            for (const url of [galeria.imagemUrl, galeria.imagemAdicional2Url]) {
+                await assert.rejects(readFile(arquivo(url)), { code: 'ENOENT' });
+            }
         });
 
         await t.test('produtos internos ficam disponíveis apenas para o admin autenticado',async()=>{

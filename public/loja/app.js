@@ -4,6 +4,7 @@ import { aplicarConfiguracaoPublica } from "./configuracao.js";
 const productsGrid = document.querySelector("#products-grid");
 const detailPage = document.querySelector("#produto-detalhe");
 const detailMedia = document.querySelector("#detail-media");
+const detailThumbnails = document.querySelector("#detail-thumbnails");
 const detailName = document.querySelector("#detail-name");
 const detailCategory = document.querySelector("#detail-category");
 const detailPrice = document.querySelector("#detail-price");
@@ -17,7 +18,7 @@ const detailFeedback = document.querySelector("#detail-feedback");
 const relatedGrid = document.querySelector("#related-grid");
 const categoryFilter = document.querySelector("#catalog-category");
 const catalogResults = document.querySelector("#catalog-results");
-const showAllProducts = document.querySelector("#show-all-products");
+const loadMoreProducts = document.querySelector("#load-more-products");
 const cartCount = document.querySelector("#cart-count");
 const cartTotalPreview = document.querySelector("#cart-total-preview");
 const feedback = document.querySelector("#store-feedback");
@@ -34,9 +35,14 @@ const CHAVE_CARRINHO = "lojaJapaoCarrinho";
 
 let produtos = [];
 let carregandoProdutos = false;
-let mostrarTodosProdutos = false;
+let produtosNaGrade = 0;
 let produtoAberto = null;
 let carrinho = carregarCarrinho();
+const catalogObserver = typeof IntersectionObserver === "function"
+    ? new IntersectionObserver(entradas => {
+        if (entradas.some(entrada => entrada.isIntersecting)) carregarMaisProdutos();
+    }, { rootMargin: "0px 0px 280px" })
+    : null;
 
 void aplicarConfiguracaoPublica();
 
@@ -215,10 +221,49 @@ function abrirProduto(produto, evento) {
     detailName.focus({ preventScroll: true });
 }
 
+function renderizarGaleriaProduto(produto) {
+    const fotos = [produto.imagemUrl, produto.imagemAdicional1Url, produto.imagemAdicional2Url].filter(Boolean);
+    detailThumbnails.replaceChildren();
+    detailThumbnails.classList.toggle("hidden", fotos.length <= 1);
+    if (!fotos.length) {
+        detailMedia.textContent = produto.nome.slice(0, 2).toUpperCase();
+        return;
+    }
+
+    const imagem = document.createElement("img");
+    imagem.decoding = "async";
+    const botoes = fotos.length > 1 ? fotos.map((url, indice) => {
+        const botao = document.createElement("button");
+        botao.type = "button";
+        botao.className = "detail-thumbnail";
+        botao.setAttribute("aria-label", `Mostrar foto ${indice + 1} de ${fotos.length}`);
+        botao.setAttribute("aria-controls", "detail-media");
+        const miniatura = document.createElement("img");
+        miniatura.alt = "";
+        miniatura.loading = "lazy";
+        miniatura.decoding = "async";
+        miniatura.src = url;
+        botao.append(miniatura);
+        botao.addEventListener("click", () => mostrarFoto(indice));
+        return botao;
+    }) : [];
+
+    function mostrarFoto(indice) {
+        imagem.src = fotos[indice];
+        imagem.alt = fotos.length > 1 ? `${produto.nome} — foto ${indice + 1}` : produto.nome;
+        botoes.forEach((botao, posicao) => botao.setAttribute("aria-pressed", String(indice === posicao)));
+    }
+
+    mostrarFoto(0);
+    detailMedia.replaceChildren(imagem);
+    detailThumbnails.append(...botoes);
+}
+
 function renderizarDetalhe(produto) {
     if (produtoAberto?.id !== produto.id) {
         detailFeedback.textContent = "";
         detailFeedback.className = "feedback";
+        renderizarGaleriaProduto(produto);
     }
     produtoAberto = produto;
     document.querySelector(".hero").classList.add("hidden");
@@ -228,15 +273,6 @@ function renderizarDetalhe(produto) {
     detailCategory.textContent = produto.categoria ? produto.categoriaNome : "Seleção da loja";
     detailPrice.textContent = formatarMoeda(produto.preco);
     detailDescription.textContent = produto.descricao?.trim() || "A loja ainda não adicionou uma descrição. Se precisar de detalhes, fale com o atendimento.";
-    detailMedia.replaceChildren();
-    if (produto.imagemUrl) {
-        const imagem = document.createElement("img");
-        imagem.src = produto.imagemUrl;
-        imagem.alt = produto.nome;
-        detailMedia.append(imagem);
-    } else {
-        detailMedia.textContent = produto.nome.slice(0, 2).toUpperCase();
-    }
     const internacional = produtoEhInternacional(produto);
     const disponivel = Math.max(0, produto.estoque - obterQuantidadeNoCarrinho(produto.id));
     detailStock.textContent = internacional ? "Enviado direto do Japão. Valor final sob cotação." :
@@ -393,8 +429,10 @@ function criarCardProduto(produto) {
 
     if (produto.imagemUrl) {
         const imagem = document.createElement("img");
-        imagem.src = produto.imagemUrl;
         imagem.alt = produto.nome;
+        imagem.loading = "lazy";
+        imagem.decoding = "async";
+        imagem.src = produto.imagemUrl;
         media.append(imagem);
     } else {
         media.classList.add("product-media-placeholder");
@@ -506,20 +544,50 @@ function atualizarCategorias() {
     categoryFilter.disabled = categorias.size === 0;
 }
 
-function renderizarProdutos() {
-    const visiveis = categoryFilter.value
-        ? produtos.filter(produto => produto.categoria === categoryFilter.value)
-        : produtos;
-    const limitados = !categoryFilter.value && !mostrarTodosProdutos && visiveis.length > 3;
-    const exibidos = limitados ? visiveis.slice(0, 3) : visiveis;
-    catalogResults.textContent = limitados ? "Mostrando 3 de " + visiveis.length + " produtos" :
-        visiveis.length === 1 ? "1 produto" : visiveis.length + " produtos";
-    showAllProducts.classList.toggle("hidden", !limitados);
+function obterProdutosDaCategoria() {
+    const categoria = categoryFilter.value;
+    return categoria ? produtos.filter(produto => produto.categoria === categoria) : produtos;
+}
+
+function tamanhoLoteProdutos() {
+    const colunas = getComputedStyle(productsGrid).gridTemplateColumns.trim().split(/\s+/).length;
+    return colunas * 2;
+}
+
+function atualizarResumoCatalogo(total) {
+    const temMais = produtosNaGrade < total;
+    catalogResults.textContent = temMais ? `${produtosNaGrade} de ${total} produtos` :
+        total === 1 ? "1 produto" : `${total} produtos`;
+    loadMoreProducts.classList.toggle("hidden", !temMais);
+
+    // Observa de novo para preencher telas em que o botão ainda ficou visível após acrescentar uma linha.
+    catalogObserver?.unobserve(loadMoreProducts);
+    if (temMais) catalogObserver?.observe(loadMoreProducts);
+}
+
+function renderizarProdutos(reiniciar = false) {
+    const visiveis = obterProdutosDaCategoria();
+    const limite = reiniciar || produtosNaGrade === 0 ? tamanhoLoteProdutos() : produtosNaGrade;
+    produtosNaGrade = Math.min(limite, visiveis.length);
+    atualizarResumoCatalogo(visiveis.length);
+
     if (visiveis.length === 0) {
         productsGrid.innerHTML = '<div class="empty-state">Nenhum produto disponível no momento.</div>';
         return;
     }
-    productsGrid.replaceChildren(...exibidos.map(criarCardProduto));
+    productsGrid.replaceChildren(...visiveis.slice(0, produtosNaGrade).map(criarCardProduto));
+}
+
+function carregarMaisProdutos(moverFoco = false) {
+    if (produtoAberto) return;
+    const visiveis = obterProdutosDaCategoria();
+    const novosCards = visiveis.slice(produtosNaGrade, produtosNaGrade + tamanhoLoteProdutos()).map(criarCardProduto);
+    if (novosCards.length === 0) return;
+
+    productsGrid.append(...novosCards);
+    produtosNaGrade += novosCards.length;
+    atualizarResumoCatalogo(visiveis.length);
+    if (moverFoco) novosCards[0].querySelector(".product-media").focus();
 }
 
 async function carregarProdutos() {
@@ -541,7 +609,7 @@ async function carregarProdutos() {
         produtos = catalogo;
         atualizarCategorias();
         sincronizarCarrinhoComProdutos();
-        renderizarProdutos();
+        renderizarProdutos(true);
         sincronizarTelaComUrl();
     } catch (erro) {
         setFeedback(erro.message, "error");
@@ -553,13 +621,10 @@ async function carregarProdutos() {
 
 categoryFilter.addEventListener("change", () => {
     setFeedback("");
-    renderizarProdutos();
+    renderizarProdutos(true);
 });
 
-showAllProducts.addEventListener("click", () => {
-    mostrarTodosProdutos = true;
-    renderizarProdutos();
-});
+loadMoreProducts.addEventListener("click", () => carregarMaisProdutos(true));
 window.addEventListener("storage", () => {
     carrinho = carregarCarrinho();
     atualizarResumoCarrinho();

@@ -113,7 +113,8 @@ const produtoEditForm = document.querySelector("#produto-edit-form");
 const produtoEditSubmit = produtoEditForm.querySelector('button[type="submit"]');
 const produtoEditFeedback = document.querySelector("#produto-edit-feedback");
 const produtoEditId = document.querySelector("#produto-edit-id");
-const produtoEditFotoAtual = document.querySelector("#produto-edit-foto-atual");
+const fotosCadastroProduto = montarCamposFotosProduto(produtoForm);
+const fotosEdicaoProduto = montarCamposFotosProduto(produtoEditForm);
 const produtoEditCancelar = document.querySelector("#produto-edit-cancelar");
 const clienteModal = document.querySelector("#cliente-modal");
 const clienteModalTitulo = document.querySelector("#cliente-modal-titulo");
@@ -1821,29 +1822,134 @@ function criarLinhaProduto(produto) {
     return tr;
 }
 
-async function prepararFotoProduto(arquivo) {
-    if (!arquivo) return undefined;
-    if (arquivo.size === 0) throw new Error("Escolha um arquivo de imagem que não esteja vazio.");
+function validarArquivoFotoProduto(arquivo) {
+    if (!arquivo) return "";
+    if (arquivo.size === 0) return "Escolha um arquivo de imagem que não esteja vazio.";
 
     if (!["image/jpeg", "image/png", "image/webp"].includes(arquivo.type)) {
-        throw new Error("Imagem deve ser JPG, PNG ou WEBP");
+        return "A imagem deve ser JPG, PNG ou WEBP.";
     }
 
     if (arquivo.size > 3 * 1024 * 1024) {
-        throw new Error("A imagem deve ter até 3 MB.");
+        return "A imagem deve ter até 3 MB.";
     }
 
+    return "";
+}
+
+async function prepararFotoProduto(arquivo) {
+    const erro = validarArquivoFotoProduto(arquivo);
+    if (erro) throw new Error(erro);
     return arquivoParaBase64(arquivo);
 }
 
-async function enviarFotoProduto(produtoId, imagem) {
-    if (!imagem) return;
-    await apiFetch(`/produtos/${produtoId}/imagem`, {
-        method: "POST",
-        body: JSON.stringify({
-            imagem
-        })
+function atualizarPreviaFotoProduto(foto) {
+    if (foto.urlPrevia) URL.revokeObjectURL(foto.urlPrevia);
+    const arquivo = foto.input.files[0];
+    const erro = validarArquivoFotoProduto(arquivo);
+    foto.urlPrevia = arquivo && !erro ? URL.createObjectURL(arquivo) : "";
+    const url = foto.urlPrevia || (foto.remover ? "" : foto.urlSalva);
+
+    if (url) foto.imagem.src = url;
+    else foto.imagem.removeAttribute("src");
+    foto.imagem.classList.toggle("hidden", !url);
+    foto.placeholder.textContent = foto.remover ? "Remoção ao salvar" : "Sem foto";
+    foto.placeholder.classList.toggle("hidden", Boolean(url));
+
+    const acao = arquivo ? "Descartar seleção" : foto.remover ? "Desfazer remoção" : "Remover foto";
+    foto.botao.textContent = acao;
+    foto.botao.setAttribute("aria-label", `${acao} (${foto.titulo})`);
+    foto.botao.classList.toggle("hidden", !arquivo && !foto.urlSalva);
+    foto.input.setCustomValidity(erro);
+    setFeedback(foto.feedback, erro, erro ? "error" : "");
+}
+
+function preencherFotoProduto(foto, urlSalva = "") {
+    foto.urlSalva = urlSalva;
+    foto.remover = false;
+    foto.input.value = "";
+    atualizarPreviaFotoProduto(foto);
+}
+
+function montarCamposFotosProduto(form) {
+    const container = form.querySelector("[data-produto-fotos]");
+    const modelo = document.querySelector("#produto-foto-template");
+    const configuracoes = [
+        { posicao: "principal", campo: "imagemUrl", titulo: "Foto principal" },
+        { posicao: "adicional1", campo: "imagemAdicional1Url", titulo: "Foto adicional 1" },
+        { posicao: "adicional2", campo: "imagemAdicional2Url", titulo: "Foto adicional 2" }
+    ];
+    const fotos = configuracoes.map(configuracao => {
+        const bloco = modelo.content.firstElementChild.cloneNode(true);
+        bloco.querySelector("[data-foto-titulo]").textContent = configuracao.titulo;
+        const foto = {
+            ...configuracao,
+            imagem: bloco.querySelector("img"),
+            placeholder: bloco.querySelector(".produto-foto-previa span"),
+            input: bloco.querySelector("input"),
+            botao: bloco.querySelector("button"),
+            feedback: bloco.querySelector(".feedback"),
+            urlSalva: "",
+            urlPrevia: "",
+            remover: false
+        };
+        foto.input.addEventListener("change", () => {
+            if (foto.input.files.length) foto.remover = false;
+            atualizarPreviaFotoProduto(foto);
+        });
+        foto.botao.addEventListener("click", () => {
+            if (foto.input.files.length) foto.input.value = "";
+            else foto.remover = !foto.remover;
+            atualizarPreviaFotoProduto(foto);
+        });
+        container.append(bloco);
+        return foto;
     });
+    form.addEventListener("reset", () => fotos.forEach(foto => preencherFotoProduto(foto)));
+    return fotos;
+}
+
+async function prepararAlteracoesFotosProduto(fotos) {
+    const alteracoes = [];
+    for (const foto of fotos) {
+        const arquivo = foto.input.files[0];
+        if (arquivo || foto.remover) {
+            const imagem = arquivo ? await prepararFotoProduto(arquivo) : null;
+            alteracoes.push({ foto, imagem });
+        }
+    }
+    return alteracoes;
+}
+
+function desabilitarFotosProduto(fotos, desabilitar) {
+    for (const foto of fotos) {
+        foto.input.disabled = desabilitar;
+        foto.botao.disabled = desabilitar;
+    }
+}
+
+function salvarFotoProduto(produtoId, posicao, imagem) {
+    const rota = `/produtos/${produtoId}/imagem/${posicao}`;
+    if (imagem === null) return apiFetch(rota, { method: "DELETE" });
+    return apiFetch(rota, {
+        method: "POST",
+        body: JSON.stringify({ imagem })
+    });
+}
+
+async function salvarFotosProduto(produtoId, alteracoes, atualizarPrevias = false) {
+    for (const { foto, imagem } of alteracoes) {
+        try {
+            const produto = await salvarFotoProduto(produtoId, foto.posicao, imagem);
+            if (atualizarPrevias) preencherFotoProduto(foto, produto[foto.campo]);
+        } catch (erro) {
+            if (!erro.sessaoEncerrada) {
+                if (atualizarPrevias) setFeedback(foto.feedback, erro.message, "error");
+                erro.message = `${foto.titulo}. ${erro.message}`;
+            }
+            throw erro;
+        }
+    }
 }
 
 function selecionarFotoProduto(produto) {
@@ -1860,7 +1966,7 @@ function selecionarFotoProduto(produto) {
 
         try {
             const imagem = await prepararFotoProduto(arquivo);
-            await enviarFotoProduto(produto.id, imagem);
+            await salvarFotoProduto(produto.id, "principal", imagem);
             setFeedback(appFeedback, "Foto do produto atualizada", "success");
             await carregarProdutos();
         } catch (erro) {
@@ -1878,12 +1984,13 @@ async function removerFotoProduto(produto) {
         return;
     }
 
-    await apiFetch(`/produtos/${produto.id}/imagem`, {
-        method: "DELETE"
-    });
-
-    setFeedback(appFeedback, "Foto do produto removida", "success");
-    await carregarProdutos();
+    try {
+        await salvarFotoProduto(produto.id, "principal", null);
+        setFeedback(appFeedback, "Foto do produto removida", "success");
+        await carregarProdutos();
+    } catch (erro) {
+        if (!erro.sessaoEncerrada) setFeedback(appFeedback, erro.message, "error");
+    }
 }
 
 function abrirModalProduto(produto) {
@@ -1903,12 +2010,7 @@ function abrirModalProduto(produto) {
     produtoEditForm.elements.precoCusto.value = produto.precoCusto?.toFixed(2) ?? "";
     produtoEditForm.elements.publicadoNaLoja.checked = produto.publicadoNaLoja;
     produtoEditForm.elements.tipoEnvio.value = produto.tipoEnvio ?? "nacional";
-    if (produto.imagemUrl) {
-        produtoEditFotoAtual.src = produto.imagemUrl;
-    } else {
-        produtoEditFotoAtual.removeAttribute("src");
-    }
-    produtoEditFotoAtual.classList.toggle("hidden", !produto.imagemUrl);
+    fotosEdicaoProduto.forEach(foto => preencherFotoProduto(foto, produto[foto.campo]));
     travarScrollPagina();
     produtoModal.showModal();
 }
@@ -4550,11 +4652,12 @@ produtoForm.addEventListener("submit", async (evento) => {
     const solicitacaoOrigem = produtoOrigemSolicitacao;
     let produto;
     produtoSubmit.disabled = true;
+    desabilitarFotosProduto(fotosCadastroProduto, true);
     setFeedback(produtoFormFeedback, "Cadastrando produto…");
 
     try {
         const dados = lerDadosProduto(produtoForm);
-        const imagem = await prepararFotoProduto(produtoForm.elements.imagemArquivo.files[0]);
+        const fotos = await prepararAlteracoesFotosProduto(fotosCadastroProduto);
         produto = await apiFetch("/produtos", {
             method: "POST",
             body: JSON.stringify(dados)
@@ -4572,7 +4675,7 @@ produtoForm.addEventListener("submit", async (evento) => {
             });
         }
 
-        await enviarFotoProduto(produto.id, imagem);
+        await salvarFotosProduto(produto.id, fotos);
 
         if (solicitacaoOrigem) {
             setFeedback(produtoFormFeedback, "");
@@ -4591,6 +4694,7 @@ produtoForm.addEventListener("submit", async (evento) => {
         if (produto && activeView === "produtos") await carregarProdutos().catch(() => {});
     } finally {
         produtoSubmit.disabled = false;
+        desabilitarFotosProduto(fotosCadastroProduto, false);
     }
 });
 
@@ -4671,18 +4775,19 @@ produtoEditForm.addEventListener("submit", async (evento) => {
     let dadosSalvos = false;
     produtoEditSubmit.disabled = true;
     produtoEditCancelar.disabled = true;
+    desabilitarFotosProduto(fotosEdicaoProduto, true);
     setFeedback(produtoEditFeedback, "Salvando alterações…");
 
     try {
         const dados = lerDadosProduto(produtoEditForm);
-        const imagem = await prepararFotoProduto(produtoEditForm.elements.imagemArquivo.files[0]);
+        const fotos = await prepararAlteracoesFotosProduto(fotosEdicaoProduto);
         await apiFetch(`/produtos/${id}`, {
             method: "PATCH",
             body: JSON.stringify(dados)
         });
         dadosSalvos = true;
         invalidarDadosFormularioPedido();
-        await enviarFotoProduto(id, imagem);
+        await salvarFotosProduto(id, fotos, true);
         await carregarProdutos();
         fecharModalProduto();
         setFeedback(appFeedback, "Produto atualizado", "success");
@@ -4690,9 +4795,11 @@ produtoEditForm.addEventListener("submit", async (evento) => {
         if (erro.sessaoEncerrada) return;
         const mensagem = dadosSalvos ? `Dados do produto salvos. ${erro.message}` : erro.message;
         setFeedback(produtoEditFeedback, mensagem, "error");
+        if (dadosSalvos && activeView === "produtos") await carregarProdutos().catch(() => {});
     } finally {
         produtoEditSubmit.disabled = false;
         produtoEditCancelar.disabled = false;
+        desabilitarFotosProduto(fotosEdicaoProduto, false);
     }
 });
 

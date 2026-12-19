@@ -5,7 +5,10 @@ import { join } from "node:path";
 import type { Request, Response } from "express";
 import { env } from "../config/env.js";
 import { camposMedidas, validarMedidasProduto, extrairMedidasProduto } from "../utils/medidas-produto.js";
-import { atualizarProdutoPorId, criarProduto, obterProdutoPorId, obterProdutosFiltrados, removerProdutoPorId } from "../services/produtos.service.js";
+import {
+    atualizarImagemProduto, atualizarProdutoPorId, criarProduto, imagemProdutoTemReferencia,
+    obterProdutoPorId, obterProdutosFiltrados, removerProdutoPorId, type CampoImagemProduto
+} from "../services/produtos.service.js";
 import { obterParametrosPaginacao, paginarLista } from "../utils/paginacao.js";
 import { idEhInvalido, validarAtualizacaoProduto, validarCriacaoProduto, validarDetalhesProduto } from "../utils/validacoes.js";
 
@@ -70,39 +73,25 @@ function validarDescricaoProduto(valor: unknown) {
     return undefined;
 }
 
-function obterCaminhoImagemProduto(imagemUrl: string | undefined) {
-    if (!imagemUrl?.startsWith(PREFIXO_URL_UPLOAD_PRODUTOS)) {
-        return undefined;
-    }
-
-    const nomeArquivo = imagemUrl.slice(PREFIXO_URL_UPLOAD_PRODUTOS.length);
-
-    if (!nomeArquivo || nomeArquivo.includes("/") || nomeArquivo.includes("\\")) {
-        return undefined;
-    }
-
-    return join(DIRETORIO_UPLOAD_PRODUTOS, nomeArquivo);
+function campoImagemDaRota(posicao: unknown): CampoImagemProduto | undefined {
+    if (posicao === undefined || posicao === "principal") return "imagemUrl";
+    if (posicao === "adicional1") return "imagemAdicional1Url";
+    if (posicao === "adicional2") return "imagemAdicional2Url";
+    return undefined;
 }
 
-async function removerArquivoImagemProduto(imagemUrl: string | undefined) {
-    const caminhoArquivo = obterCaminhoImagemProduto(imagemUrl);
-
-    if (!caminhoArquivo) {
-        return false;
-    }
+async function removerArquivoImagemProduto(produtoId: number, imagemUrl: string | null) {
+    const prefixo = PREFIXO_URL_UPLOAD_PRODUTOS + "produto-" + produtoId + "-";
+    if (!imagemUrl?.startsWith(prefixo) || !/^[a-f0-9-]{36}\.(jpg|png|webp)$/.test(imagemUrl.slice(prefixo.length))) return;
 
     try {
-        await unlink(caminhoArquivo);
-        return true;
+        // A remoção ocorre depois da transação e preserva URLs ainda usadas no catálogo.
+        if (await imagemProdutoTemReferencia(imagemUrl)) return;
+        const nomeArquivo = imagemUrl.slice(PREFIXO_URL_UPLOAD_PRODUTOS.length);
+        await unlink(join(DIRETORIO_UPLOAD_PRODUTOS, nomeArquivo));
     } catch (erro) {
         const erroNode = erro as NodeJS.ErrnoException;
-
-        if (erroNode.code === "ENOENT") {
-            return false;
-        }
-
-        console.warn("Nao foi possivel remover arquivo de imagem do produto:", erro);
-        return false;
+        if (erroNode.code !== "ENOENT") console.warn("Nao foi possivel remover arquivo de imagem do produto:", erro);
     }
 }
 
@@ -330,15 +319,10 @@ export async function enviarImagemProduto(req: Request, res: Response) {
         });
     }
 
-    const produtoExiste = await obterProdutoPorId(id);
+    const campo = campoImagemDaRota(req.params.posicao);
+    if (!campo) return res.status(400).json({ mensagem: "Escolha a foto principal ou uma das duas adicionais" });
 
-    if (!produtoExiste) {
-        return res.status(404).json({
-            mensagem: "Produto nao encontrado"
-        });
-    }
-
-    const resultadoImagem = decodificarImagemProduto(req.body.imagem);
+    const resultadoImagem = decodificarImagemProduto(req.body?.imagem);
 
     if ("mensagemErro" in resultadoImagem) {
         return res.status(400).json({
@@ -351,15 +335,23 @@ export async function enviarImagemProduto(req: Request, res: Response) {
     });
 
     const nomeArquivo = `produto-${id}-${randomUUID()}.${resultadoImagem.extensao}`;
-    const caminhoArquivo = `${DIRETORIO_UPLOAD_PRODUTOS}/${nomeArquivo}`;
-    const imagemUrl = `/uploads/produtos/${nomeArquivo}`;
+    const caminhoArquivo = join(DIRETORIO_UPLOAD_PRODUTOS, nomeArquivo);
+    const imagemUrl = PREFIXO_URL_UPLOAD_PRODUTOS + nomeArquivo;
+    let atualizacao;
+    try {
+        await writeFile(caminhoArquivo, resultadoImagem.conteudo, { flag: "wx" });
+        atualizacao = await atualizarImagemProduto(id, campo, imagemUrl);
+    } catch (erro) {
+        await removerArquivoImagemProduto(id, imagemUrl);
+        throw erro;
+    }
 
-    await writeFile(caminhoArquivo, resultadoImagem.conteudo);
-
-    const produto = await atualizarProdutoPorId(id, { imagemUrl });
-    await removerArquivoImagemProduto(produtoExiste.imagemUrl);
-
-    return res.json(produto);
+    if (!atualizacao) {
+        await removerArquivoImagemProduto(id, imagemUrl);
+        return res.status(404).json({ mensagem: "Produto não encontrado" });
+    }
+    await removerArquivoImagemProduto(id, atualizacao.imagemAnterior);
+    return res.json(atualizacao.produto);
 }
 
 export async function removerImagemProduto(req: Request, res: Response) {
@@ -371,18 +363,13 @@ export async function removerImagemProduto(req: Request, res: Response) {
         });
     }
 
-    const produtoExiste = await obterProdutoPorId(id);
+    const campo = campoImagemDaRota(req.params.posicao);
+    if (!campo) return res.status(400).json({ mensagem: "Escolha a foto principal ou uma das duas adicionais" });
 
-    if (!produtoExiste) {
-        return res.status(404).json({
-            mensagem: "Produto nao encontrado"
-        });
-    }
-
-    const produto = await atualizarProdutoPorId(id, { imagemUrl: null });
-    await removerArquivoImagemProduto(produtoExiste.imagemUrl);
-
-    return res.json(produto);
+    const atualizacao = await atualizarImagemProduto(id, campo, null);
+    if (!atualizacao) return res.status(404).json({ mensagem: "Produto não encontrado" });
+    await removerArquivoImagemProduto(id, atualizacao.imagemAnterior);
+    return res.json(atualizacao.produto);
 }
 
 export async function removerProduto(req: Request, res: Response) {
@@ -394,29 +381,21 @@ export async function removerProduto(req: Request, res: Response) {
         });
     }
 
-    const produtoExiste = await obterProdutoPorId(id);
+    const imagensRemovidas = await removerProdutoPorId(id);
 
-    if (!produtoExiste) {
-        return res.status(404).json({
-            mensagem: "Produto nao encontrado"
-        });
-    }
-
-    const produtoFoiRemovido = await removerProdutoPorId(id);
-
-    if (produtoFoiRemovido === "emUso") {
+    if (imagensRemovidas === "emUso") {
         return res.status(409).json({
             mensagem: "Produto possui pedidos vinculados. Despublique da loja em vez de excluir."
         });
     }
 
-    if (!produtoFoiRemovido) {
+    if (!imagensRemovidas) {
         return res.status(404).json({
             mensagem: "Produto não encontrado"
         });
     }
 
-    await removerArquivoImagemProduto(produtoExiste.imagemUrl);
+    await Promise.all(Object.values(imagensRemovidas).map(url => removerArquivoImagemProduto(id, url)));
 
     return res.json({
         mensagem: "Produto removido com sucesso"
