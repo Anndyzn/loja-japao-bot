@@ -25,6 +25,7 @@ export function obterConfiguracaoPublica() {
         },
         loja: {
             contatoEmail: env.LOJA_CONTATO_EMAIL,
+            vendedor: env.LOJA_VENDEDOR_PUBLICO,
             heroEtiqueta: env.LOJA_HERO_ETIQUETA,
             heroTitulo: env.LOJA_HERO_TITULO,
             heroDescricao: env.LOJA_HERO_DESCRICAO,

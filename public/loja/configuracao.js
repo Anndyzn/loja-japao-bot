@@ -45,6 +45,7 @@ export async function aplicarConfiguracaoPublica(tituloPrefixo = "") {
         }
 
         aplicarTema(configuracao.loja);
+        mostrarIdentificacaoVendedor(configuracao.loja);
 
         document.title = tituloPrefixo ? tituloPrefixo + " | " + nome : nome;
 
@@ -56,6 +57,28 @@ export async function aplicarConfiguracaoPublica(tituloPrefixo = "") {
             }
         };
     }
+}
+
+function mostrarIdentificacaoVendedor(loja) {
+    const vendedor = loja?.vendedor;
+    if (!vendedor) return;
+
+    const rodape = document.querySelector(".store-legal-footer");
+    if (!rodape || rodape.querySelector(".store-seller")) return;
+
+    const identificacao = document.createElement("address");
+    identificacao.className = "store-seller";
+    const nome = document.createElement("strong");
+    nome.textContent = vendedor.nome;
+    const documento = document.createElement("span");
+    documento.textContent = `${vendedor.tipoDocumento} ${vendedor.documento}`;
+    const endereco = document.createElement("span");
+    endereco.textContent = vendedor.endereco;
+    const contato = document.createElement("a");
+    contato.textContent = loja.contatoEmail;
+    contato.href = "mailto:" + loja.contatoEmail;
+    identificacao.append(nome, documento, endereco, contato);
+    rodape.prepend(identificacao);
 }
 
 function aplicarTema(loja = {}) {

@@ -1,5 +1,6 @@
 import { lerConfiguracaoMercadoPago } from "./mercado-pago.js";
 import { lerConfiguracaoEmail } from "./email.js";
+import { validarCpf } from "../utils/cpf.js";
 const SEGREDO_LOCAL = "segredo-local-de-desenvolvimento";
 const SEGREDOS_PROIBIDOS_PRODUCAO = new Set([
     SEGREDO_LOCAL,
@@ -133,6 +134,21 @@ function obterEmailContato(producao: boolean) {
     return email;
 }
 
+function obterIdentificacaoVendedor() {
+    const nome = obterTextoOpcional("LOJA_VENDEDOR_NOME_PUBLICO", "");
+    const documento = obterTextoOpcional("LOJA_VENDEDOR_DOCUMENTO_PUBLICO", "").toUpperCase();
+    const endereco = obterTextoOpcional("LOJA_VENDEDOR_ENDERECO_PUBLICO", "");
+    if (!nome || !documento || !endereco) return null;
+
+    const cpfValido = !validarCpf(documento, true);
+    const formatoCnpj = /^(?:[A-Z0-9]{12}\d{2}|[A-Z0-9]{2}\.[A-Z0-9]{3}\.[A-Z0-9]{3}\/[A-Z0-9]{4}-\d{2})$/;
+    if (!cpfValido && !formatoCnpj.test(documento)) {
+        throw new Error("Informe o CPF ou CNPJ do vendedor em LOJA_VENDEDOR_DOCUMENTO_PUBLICO.");
+    }
+
+    return { nome, documento, tipoDocumento: cpfValido ? "CPF" : "CNPJ", endereco };
+}
+
 carregarEnvLocal();
 
 const nodeEnv = process.env.NODE_ENV?.trim() || "development";
@@ -146,6 +162,7 @@ export const env = {
     PORT: obterPorta(),
     APP_NOME: obterTextoOpcional("APP_NOME", "HK Nippon store"),
     LOJA_CONTATO_EMAIL: obterEmailContato(producao),
+    LOJA_VENDEDOR_PUBLICO: obterIdentificacaoVendedor(),
     LOJA_PREVIA_SENHA: process.env.LOJA_PREVIA_SENHA ?? "",
     LOJA_HERO_ETIQUETA: obterTextoOpcional("LOJA_HERO_ETIQUETA", "Importados do Japao"),
     LOJA_HERO_TITULO: obterTextoOpcional("LOJA_HERO_TITULO", "Doces, presentes e achadinhos japoneses"),

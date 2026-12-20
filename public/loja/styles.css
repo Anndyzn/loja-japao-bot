@@ -1004,6 +1004,17 @@ p {
     font-size: 0.88rem;
 }
 
+.store-seller {
+    flex-basis: 100%;
+    min-width: 0;
+    display: grid;
+    gap: 4px;
+    font-style: normal;
+    line-height: 1.5;
+    text-align: center;
+    overflow-wrap: anywhere;
+}
+
 .store-legal-footer a,
 .info-shell a,
 .checkout-legal-links a {

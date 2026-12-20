@@ -393,10 +393,13 @@ Para ensaiar a recuperação, extraia o arquivo do banco e restaure a pasta que 
 - No cadastro, o cliente marca que leu as informacoes de privacidade e
   atendimento antes de criar a conta. Isso e ciencia da informacao exibida,
   nao autorizacao para marketing nem consentimento geral para usar os dados.
-- Ainda falta identificar publicamente o vendedor e disponibilizar endereco
-  fisico e CPF/CNPJ, conforme o caso. Esses dados nao foram adicionados porque
-  a decisao de publica-los ficou para depois. Essa pendencia bloqueia a abertura
-  da loja ao publico.
+- Antes de abrir a loja, configure `LOJA_VENDEDOR_NOME_PUBLICO`,
+  `LOJA_VENDEDOR_DOCUMENTO_PUBLICO` (CPF ou CNPJ) e
+  `LOJA_VENDEDOR_ENDERECO_PUBLICO` na aba **Environment** do serviço no Render.
+  Com os três campos preenchidos, o rodapé da loja mostra esses dados e o e-mail
+  de `LOJA_CONTATO_EMAIL`. Use somente os dados aprovados para divulgação.
+  Confira a identificação na prévia antes de abrir as vendas.
+  [Decreto do comércio eletrônico](https://www.planalto.gov.br/ccivil_03/_ato2011-2014/2013/decreto/d7962.htm)
 - Definir como receber e responder pedidos de acesso, correcao e eliminacao de
   dados, respeitando a guarda necessaria de pedidos e obrigacoes legais.
 - Limitar acesso ao banco e aos backups, definir retencao e testar restauracao.
