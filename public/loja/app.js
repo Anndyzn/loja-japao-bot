@@ -20,7 +20,6 @@ const categoryFilter = document.querySelector("#catalog-category");
 const catalogResults = document.querySelector("#catalog-results");
 const loadMoreProducts = document.querySelector("#load-more-products");
 const cartCount = document.querySelector("#cart-count");
-const cartTotalPreview = document.querySelector("#cart-total-preview");
 const feedback = document.querySelector("#store-feedback");
 const floatingCartButton = document.querySelector("#floating-cart-button");
 const floatingCartCount = document.querySelector("#floating-cart-count");
@@ -98,7 +97,6 @@ function atualizarResumoCarrinho() {
     cartCount.textContent = String(quantidade);
     floatingCartCount.textContent = String(quantidade);
     document.querySelector("#floating-cart-total").textContent = formatarMoeda(calcularTotal());
-    cartTotalPreview.textContent = `${formatarMoeda(calcularTotal())} no carrinho`;
     floatingCartButton.classList.toggle("has-items", quantidade > 0);
 }
 
@@ -453,13 +451,8 @@ function criarCardProduto(produto) {
 
     const estoque = document.createElement("p");
     estoque.className = "product-stock";
-    estoque.textContent = internacional ? "Envio direto do Japao" : (disabled ? "Indisponivel" : `${estoqueDisponivel} disponiveis`);
-
-    const badge = document.createElement("p");
-    badge.className = internacional ? "cart-badge product-badge-international" : "cart-badge";
-    badge.textContent = internacional
-        ? "Cotacao antes do pedido"
-        : (quantidadeNoCarrinho > 0 ? `${quantidadeNoCarrinho} no carrinho` : "Pronto para escolher");
+    estoque.textContent = internacional ? "Envio direto do Japão" : `${estoqueDisponivel} em estoque`;
+    if (!internacional && disabled && quantidadeNoCarrinho === 0) estoque.textContent = "Indisponível";
 
     if (produto.categoria) {
         const categoria = document.createElement("p");
@@ -467,7 +460,13 @@ function criarCardProduto(produto) {
         categoria.textContent = produto.categoriaNome;
         info.append(categoria);
     }
-    info.append(nome, preco, estoque, badge);
+    info.append(nome, preco, estoque);
+    if (quantidadeNoCarrinho > 0) {
+        const badge = document.createElement("p");
+        badge.className = "cart-badge";
+        badge.textContent = `${quantidadeNoCarrinho} no carrinho`;
+        info.append(badge);
+    }
 
     const actions = document.createElement("div");
     actions.className = "product-actions";
@@ -475,12 +474,13 @@ function criarCardProduto(produto) {
     if (internacional) {
         const aviso = document.createElement("p");
         aviso.className = "product-note";
-        aviso.textContent = "Produto enviado direto do Japao. Frete internacional e taxas de importacao sao combinados antes do pedido.";
+        aviso.textContent = "Frete internacional e taxas de importação são combinados antes do pedido.";
+        info.append(aviso);
 
         const solicitar = document.createElement("a");
         solicitar.className = "hero-button";
         solicitar.href = urlCotacao(produto);
-        solicitar.textContent = "Solicitar cotacao";
+        solicitar.textContent = "Solicitar cotação";
 
         actions.classList.add("product-actions-single");
         const detalhes = document.createElement("a");
@@ -489,7 +489,7 @@ function criarCardProduto(produto) {
         detalhes.textContent = "Ver detalhes";
         detalhes.addEventListener("click", evento => abrirProduto(produto, evento));
         actions.append(solicitar, detalhes);
-        card.append(media, info, aviso, actions);
+        card.append(media, info, actions);
 
         return card;
     }
@@ -655,11 +655,11 @@ async function atualizarContaNaVitrine() {
         const conta = await obterContaCliente();
         saudacao.textContent = conta ? "Bem-vindo, " + conta.cliente.nome.trim().split(/\s+/)[0] + "!" : "";
         saudacao.classList.toggle("hidden", !conta);
-        link.textContent = conta ? "Minha conta" : "Entrar / Criar conta";
+        link.textContent = conta ? "Minha conta" : "Entrar";
     } catch {
         saudacao.textContent = "";
         saudacao.classList.add("hidden");
-        link.textContent = "Minha conta / Entrar";
+        link.textContent = "Entrar";
     }
 }
 void atualizarContaNaVitrine();

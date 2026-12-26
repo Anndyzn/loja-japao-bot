@@ -6,7 +6,7 @@
     <title>HK Nippon store</title>
     <link rel="stylesheet" href="/loja/styles.css">
 </head>
-<body>
+<body class="storefront">
     <main class="store-page">
         <header class="store-topbar">
             <a class="brand-link" href="/loja">
@@ -14,7 +14,7 @@
             </a>
 
             <div class="topbar-actions">
-                <a class="cart-link muted-link" href="/loja/conta" id="loja-conta-link">Entrar / Criar conta</a>
+                <a class="cart-link muted-link" href="/loja/conta" id="loja-conta-link">Entrar</a>
                 <a class="cart-link muted-link" href="/loja/solicitacao">Solicitar produto</a>
                 <a class="cart-link muted-link" href="/loja/acompanhamento">Acompanhar pedido</a>
                 <a class="cart-link" href="/loja/carrinho">
@@ -26,16 +26,15 @@
 
         <p id="loja-saudacao" class="loja-saudacao hidden" role="status"></p>
 
-        <section class="hero">
-            <img src="/loja/assets/hero-produtos-japao.png" alt="" class="hero-image" data-hero-imagem>
+        <section class="hero" aria-labelledby="store-title">
             <div class="hero-content">
-                <p class="eyebrow" data-hero-etiqueta>Importados do Japao</p>
-                <h1 data-hero-titulo>Doces, presentes e achadinhos japoneses</h1>
-                <p data-hero-descricao>Produtos selecionados para montar seu pedido com calma e finalizar em uma tela separada.</p>
-                <div class="hero-actions">
-                    <a href="#catalogo" class="hero-button">Ver produtos</a>
-                    <a href="/loja/carrinho" class="hero-button secondary-button">Ir para o carrinho</a>
-                </div>
+                <p class="eyebrow" data-hero-etiqueta>Importados do Japão</p>
+                <h1 id="store-title" data-hero-titulo>Beleza e cuidados para o dia a dia</h1>
+                <p data-hero-descricao>Explore nossa seleção de skincare, maquiagem e cuidados pessoais.</p>
+                <a href="#catalogo" class="hero-button">Explorar catálogo</a>
+            </div>
+            <div class="hero-visual">
+                <img src="/loja/assets/hero-beleza.jpg" alt="" class="hero-image" width="1536" height="1024" fetchpriority="high" data-hero-imagem>
             </div>
         </section>
 
@@ -61,36 +60,27 @@
                 </div>
             </div>
             <section class="detail-related" aria-labelledby="related-title">
-                <div class="section-heading"><div><p class="eyebrow">Explore mais</p><h2 id="related-title">Produtos relacionados</h2></div></div>
+                <h2 id="related-title">Produtos relacionados</h2>
                 <div id="related-grid" class="products-grid"></div>
             </section>
         </section>
 
-        <section class="catalog-section" id="catalogo">
-            <div class="section-heading">
-                <div>
-                    <p class="eyebrow">Catalogo</p>
-                    <h2>Produtos disponiveis</h2>
+        <section class="catalog-section" id="catalogo" aria-labelledby="catalog-title">
+            <div class="catalog-toolbar">
+                <div class="catalog-heading">
+                    <h2 id="catalog-title">Catálogo</h2>
+                    <p id="catalog-results" role="status" aria-live="polite"></p>
                 </div>
-
-                <div class="catalog-actions">
-                    <p id="cart-total-preview" class="cart-preview">R$ 0,00 no carrinho</p>
-                </div>
-            </div>
-
-            <div class="catalog-filters">
-                <label for="catalog-category">Categoria
+                <label class="catalog-filters" for="catalog-category">Categoria
                     <select id="catalog-category" disabled>
                         <option value="">Todas as categorias</option>
                     </select>
                 </label>
-                <p id="catalog-results" role="status" aria-live="polite"></p>
             </div>
 
             <div id="products-grid" class="products-grid"></div>
             <button id="load-more-products" class="ghost-button catalog-load-more hidden" type="button" aria-controls="products-grid">Carregar mais produtos</button>
             <p id="store-feedback" class="feedback" role="status"></p>
-            <p class="store-support" data-atendimento-texto></p>
         </section>
 
         <button id="floating-cart-button" class="floating-cart-button" type="button">
