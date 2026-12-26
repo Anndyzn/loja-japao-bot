@@ -6,7 +6,7 @@
     <title>Carrinho | HK Nippon store</title>
     <link rel="stylesheet" href="/loja/styles.css">
 </head>
-<body>
+<body class="cart-page">
     <main class="checkout-page">
         <header class="store-topbar checkout-topbar">
             <a class="brand-link" href="/loja">
@@ -21,8 +21,7 @@
         <section class="checkout-shell">
             <div class="checkout-heading">
                 <div>
-                    <p class="eyebrow">Pedido</p>
-                    <h1>Carrinho</h1>
+                    <h1>Meu carrinho</h1>
                 </div>
                 <strong id="checkout-total">R$ 0,00</strong>
             </div>
@@ -46,27 +45,28 @@
                 </button>
             </nav>
 
-            <aside class="checkout-conta">
+            <aside class="checkout-conta" hidden>
                 <p id="checkout-conta-aviso">Conferindo sua conta...</p>
                 <a id="checkout-conta-link" class="ghost-link" href="/loja/conta?voltar=carrinho">Minha conta / Entrar</a>
             </aside>
             <form id="checkout-form" class="checkout-flow" novalidate>
                 <section class="checkout-step active" data-step="resumo">
                     <div class="step-heading">
-                        <h2 tabindex="-1">Resumo</h2>
-                        <button id="clear-cart" class="ghost-button" type="button">Limpar</button>
+                        <h2 tabindex="-1">Seus produtos</h2>
+                        <button id="clear-cart" type="button">Esvaziar</button>
                     </div>
 
                     <div id="cart-items" class="cart-items"></div>
 
                     <div class="cart-total">
-                        <span>Total</span>
+                        <span>Subtotal</span>
                         <strong id="cart-total">R$ 0,00</strong>
                     </div>
 
+                    <p id="cart-hint">O frete será calculado na próxima etapa.</p>
                     <div class="step-actions">
-                        <a class="ghost-link" href="/loja">Adicionar produtos</a>
                         <button type="button" data-next-step="entrega">Continuar para entrega</button>
+                        <a class="hero-button" id="empty-cart-link" href="/loja#catalogo" hidden>Explorar catálogo</a>
                     </div>
                 </section>
 
@@ -75,6 +75,24 @@
                             <h2 tabindex="-1">Entrega</h2>
                     </div>
 
+                    <details id="checkout-contato" class="checkout-disclosure">
+                        <summary>Dados de contato e CPF</summary>
+                        <div class="form-grid">
+                            <label>Nome completo
+                                <input name="nome" type="text" autocomplete="name" required>
+                            </label>
+                            <label>Telefone
+                                <input name="telefone" type="tel" autocomplete="tel" required>
+                            </label>
+                            <label>E-mail
+                                <input name="email" type="email" autocomplete="email">
+                            </label>
+                            <label>CPF
+                                <input name="cpf" type="text" inputmode="numeric" autocomplete="off" maxlength="14" pattern="[0-9]{11}|[0-9]{3}\.[0-9]{3}\.[0-9]{3}-[0-9]{2}" placeholder="000.000.000-00" title="Informe o CPF com 11 dígitos" required aria-describedby="cpf-ajuda">
+                                <small id="cpf-ajuda">Para corrigir o CPF cadastrado, fale com a loja.</small>
+                            </label>
+                        </div>
+                    </details>
                     <div class="tracking-card escolha-endereco">
                         <label for="endereco-entrega">Onde você quer receber?</label>
                         <select id="endereco-entrega" aria-describedby="endereco-entrega-aviso">
@@ -85,28 +103,8 @@
                         <p id="endereco-entrega-aviso" role="status"></p>
                     </div>
                     <details id="checkout-endereco-campos" class="checkout-disclosure" open>
-                        <summary>Dados de entrega</summary>
+                        <summary>Endereço de entrega</summary>
                         <div class="form-grid">
-                            <label>
-                                Nome completo
-                                <input name="nome" type="text" autocomplete="name" required>
-                            </label>
-
-                            <label>
-                                Telefone
-                                <input name="telefone" type="tel" autocomplete="tel" required>
-                            </label>
-
-                            <label>
-                                E-mail
-                                <input name="email" type="email" autocomplete="email">
-                            </label>
-
-                            <label>CPF
-                                <input name="cpf" type="text" inputmode="numeric" autocomplete="off" maxlength="14" pattern="[0-9]{11}|[0-9]{3}\.[0-9]{3}\.[0-9]{3}-[0-9]{2}" placeholder="000.000.000-00" title="Informe o CPF com 11 digitos, com ou sem pontos e traco" required aria-describedby="cpf-ajuda">
-                                <small id="cpf-ajuda">CPF do titular da conta. Para corrigir um CPF ja cadastrado, fale com o atendimento.</small>
-                            </label>
-
                             <div class="address-grid">
                                 <label>
                                     CEP
@@ -126,7 +124,7 @@
                             </label>
 
                             <label>
-                                Complemento
+                                Complemento (opcional)
                                 <input name="complemento" type="text" autocomplete="address-line3">
                             </label>
 
@@ -148,7 +146,7 @@
                             </label>
 
                             <label>
-                                Ponto de referência
+                                Referência (opcional)
                                 <input name="referencia" type="text">
                             </label>
                         </div>
@@ -161,9 +159,8 @@
                     <section class="tracking-card checkout-frete" aria-labelledby="checkout-frete-titulo">
                         <h3 id="checkout-frete-titulo">Frete</h3>
                         <button id="calcular-frete" type="button">Calcular frete</button>
-                        <label for="frete-opcoes">Escolha a entrega</label>
-                        <select id="frete-opcoes" aria-describedby="frete-feedback" disabled><option value="">Calcule o frete</option></select>
                         <p id="frete-feedback" class="feedback" role="status"></p>
+                        <div id="frete-opcoes" role="radiogroup" aria-label="Opções de entrega" aria-describedby="frete-feedback" hidden></div>
                         <dl class="checkout-valores">
                             <div><dt>Produtos</dt><dd id="frete-subtotal">R$ 0,00</dd></div>
                             <div><dt>Frete</dt><dd id="frete-valor">A calcular</dd></div>
@@ -178,19 +175,21 @@
 
                 <section class="checkout-step" data-step="pagamento">
                     <div class="step-heading">
-                        <h2 tabindex="-1">Pagamento</h2>
+                        <h2 tabindex="-1">Confira seu pedido</h2>
                     </div>
 
-                    <section class="tracking-card checkout-pagamento" aria-labelledby="metodo-pagamento">
-                        <h3 id="metodo-pagamento">Pix</h3>
-                        <p id="pagamento-orientacao">Após criar o pedido, você verá a chave Pix e o valor. A loja confirma o recebimento.</p>
-                    </section>
-                    <div class="payment-summary">
-                        <div>
-                            <span>Total do pedido</span>
-                            <p id="payment-entrega" class="result-text"></p>
+                    <div class="order-review">
+                        <div class="review-heading">
+                            <h3>Produtos</h3>
+                            <button type="button" data-previous-step="resumo" aria-label="Editar produtos">Editar</button>
                         </div>
-                        <strong id="payment-total">R$ 0,00</strong>
+                        <ul id="payment-items"></ul>
+                        <div class="review-heading">
+                            <h3>Entrega</h3>
+                            <button type="button" data-previous-step="entrega" aria-label="Alterar endereço ou frete">Alterar</button>
+                        </div>
+                        <p id="payment-address"></p>
+                        <p id="payment-entrega"></p>
                     </div>
 
                     <details class="checkout-disclosure">
@@ -201,12 +200,18 @@
                         </label>
                     </details>
 
-                    <p class="checkout-legal-links">Antes de finalizar, consulte <a href="/loja/atendimento">atendimento e devoluções</a> e nosso <a href="/loja/privacidade">aviso de privacidade</a>.</p>
+                    <section class="checkout-pagamento" aria-labelledby="metodo-pagamento">
+                        <h3 id="metodo-pagamento">Pagamento por Pix</h3>
+                        <p id="pagamento-orientacao">A chave Pix aparece depois que você cria o pedido. A loja confirma o pagamento após receber a transferência.</p>
+                        <dl class="checkout-valores">
+                            <div><dt>Produtos</dt><dd id="payment-subtotal"></dd></div>
+                            <div><dt>Frete</dt><dd id="payment-shipping"></dd></div>
+                            <div><dt>Total do pedido</dt><dd id="payment-total"></dd></div>
+                        </dl>
+                    </section>
 
-                    <div class="step-actions">
-                        <button class="ghost-button" type="button" data-previous-step="entrega">Voltar</button>
-                        <button type="submit">Finalizar pedido</button>
-                    </div>
+                    <p class="checkout-legal-links">Antes de finalizar, consulte <a href="/loja/atendimento">atendimento e devoluções</a> e nosso <a href="/loja/privacidade">aviso de privacidade</a>.</p>
+                    <button type="submit">Criar pedido</button>
                 </section>
 
                 <section class="checkout-step" data-step="acompanhamento">

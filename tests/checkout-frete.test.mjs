@@ -23,6 +23,10 @@ class Element {
     replaceChildren(...children) { this.children = children; this.value = children[0]?.value ?? ''; }
     addEventListener(name, cb) { this.events.set(name, [...this.events.get(name) ?? [], cb]); }
     async emit(name) { await Promise.all((this.events.get(name) ?? []).map(cb => cb({preventDefault() {}}))); }
+    setAttribute(name, value) { this[name] = value; }
+    querySelector(selector) {
+        return this.children.map(label => label.children[0]).find(input => selector === "input" || input?.checked);
+    }
     querySelectorAll() { return []; }
     checkValidity() { return true; }
     reportValidity() {}
@@ -61,6 +65,7 @@ async function loja(handler = async () => json({subtotalProdutos: 20, opcoes: [o
         sessionStorage: {getItem: k => { conferir();return sessao.get(k); }, setItem: (k,v) => { conferir();sessao.set(k,v); },removeItem:k=>{conferir();sessao.delete(k);}}, criarQuadroPix: () => undefined,
         criarQuadroPagamento: opcoesTeste.criarQuadroPagamento ?? (() => undefined),
         history: historico,
+        location: {hash: opcoesTeste.hash ?? '', assign(url) { historico.destino = url; }},
         setTimeout, clearTimeout, AbortController, crypto: webcrypto,
         fetch: async (path, options = {}) => {
             if (path.startsWith('/produtos/')) {
@@ -75,7 +80,7 @@ async function loja(handler = async () => json({subtotalProdutos: 20, opcoes: [o
     const api = await vm.runInContext('(async () => {' + source + '; return {alterarQuantidade, finalizarPedido, navegarEtapa, podeIrParaEtapa, etapa: () => etapaAtual}; })()', context);
     if (!opcoesTeste.recuperacao) assert.equal(el('#store-feedback').textContent, ''); // Falha se a inicializacao do script quebrou.
     return {el, form, calls, api, storage, sessao, historico, bloquearArmazenamento:()=>{bloqueado=true;}, calcular: () => el('#calcular-frete').emit('click'),
-        selecionar: async token => { el('#frete-opcoes').value = token; await el('#frete-opcoes').emit('change'); },
+        selecionar: async token => { for (const label of el('#frete-opcoes').children) label.children[0].checked = label.children[0].value === token; await el('#frete-opcoes').emit('change'); },
         finalizar: () => api.finalizarPedido({preventDefault() {}})};
 }
 
@@ -87,15 +92,15 @@ test('exige escolha, soma o valor cotado e invalida ao alterar CEP ou quantidade
     await l.calcular();
     assert.equal(l.api.podeIrParaEtapa('pagamento'), false);
     assert.match(l.el('#payment-total').textContent, /Selecione/);
-    assert.match(l.el('#frete-opcoes').children[1].textContent, /SIMULACAO/);
+    assert.match(l.el('#frete-opcoes').children[0].children[3].textContent, /simulação/);
     await l.selecionar('cotacao'); assert.match(l.el('#payment-total').textContent, /38,75/);
     assert.match(l.el('#frete-total').textContent, /38,75/);
     assert.equal(l.api.podeIrParaEtapa('pagamento'), true);
     l.form.elements.cep.value = '22220000'; await l.form.elements.cep.emit('input');
-    assert.equal(l.el('#frete-opcoes').disabled, true);
+    assert.equal(l.el('#frete-opcoes').hidden, true);
     await l.calcular(); await l.selecionar('cotacao');
     l.api.alterarQuantidade(1, 3);
-    assert.equal(l.el('#frete-opcoes').disabled, true);
+    assert.equal(l.el('#frete-opcoes').hidden, true);
     assert.match(l.el('#checkout-total').textContent, /30,00.*frete/);
 });
 
@@ -106,7 +111,7 @@ test('resposta atrasada de uma cotacao anterior nao substitui a atual', async ()
     l.api.alterarQuantidade(1, 3);
     await l.calcular();
     antigo.resolve(json({subtotalProdutos: 20, opcoes: [opcao('antigo')]})); await primeira;
-    assert.equal(l.el('#frete-opcoes').children[1].value, 'novo');
+    assert.equal(l.el('#frete-opcoes').children[0].children[0].value, 'novo');
     await l.selecionar('novo'); assert.match(l.el('#payment-total').textContent, /48,75/);
 });
 
@@ -124,7 +129,7 @@ test('falha do provedor limpa cotacao anterior e impede checkout', async () => {
     await l.calcular(); await l.selecionar('cotacao'); falhar = true;
     await l.calcular(); await l.finalizar();
     assert.match(l.el('#frete-feedback').textContent, /indisponivel/);
-    assert.equal(l.el('#frete-opcoes').disabled, true);
+    assert.equal(l.el('#frete-opcoes').hidden, true);
     assert.equal(l.el('#calcular-frete').disabled, false);
     assert.ok(l.calls.every(c => c.path === '/fretes/cotacao'));
 });
@@ -219,7 +224,10 @@ test('atualizar retoma o pagamento com cotação válida e volta à entrega se o
 
     const restaurada = await loja(undefined, {sessao:l.sessao, storage:l.storage});
     assert.equal(restaurada.api.etapa(), 'pagamento');
-    assert.equal(restaurada.el('#frete-opcoes').value, 'cotacao');
+    assert.match(restaurada.el('#payment-address').textContent, /Rua teste, 10.*01001-000/);
+    assert.match(restaurada.el('#payment-entrega').textContent, /Correios.*PAC.*5 dias úteis após a postagem.*simulação/);
+    assert.match(restaurada.el('#payment-total').textContent, /38,75/);
+    assert.equal(restaurada.el('#frete-opcoes').querySelector('input:checked').value, 'cotacao');
     assert.equal(restaurada.form.elements.observacao.value, 'Entregar na portaria');
     assert.equal(restaurada.calls.length, 0);
 
@@ -233,7 +241,7 @@ test('atualizar retoma o pagamento com cotação válida e volta à entrega se o
 
     const novoPeso = await loja(undefined, {sessao:l.sessao, storage:l.storage, produtos:[{...produto,pesoKg:0.5}]});
     assert.equal(novoPeso.api.etapa(), 'entrega');
-    assert.equal(novoPeso.el('#frete-opcoes').disabled, true);
+    assert.equal(novoPeso.el('#frete-opcoes').hidden, true);
     assert.equal(novoPeso.form.elements.numero.value, '10');
 });
 
@@ -274,9 +282,45 @@ test('armazenamento bloqueado apos envio nao transforma pedido criado em falha n
     await l.finalizar();assert.equal(l.calls.filter(c=>c.path==='/checkout').length,1);
 });
 
+test('revisão reflete a troca de endereço e os itens antes de criar o pedido', async () => {
+    const l = await loja();
+    preencherEntrega(l);
+    await l.calcular();
+    await l.selecionar('cotacao');
+    l.api.navegarEtapa('pagamento');
+    const [nome, valor] = l.el('#payment-items').children[0].children;
+    assert.equal(nome.textContent, '2 × Produto');
+    assert.match(valor.textContent, /20,00/);
+    assert.match(l.el('#payment-subtotal').textContent, /20,00/);
+    assert.match(l.el('#payment-shipping').textContent, /18,75/);
+    l.api.navegarEtapa('entrega');
+    l.el('#endereco-entrega').value = 'outro';
+    await l.el('#endereco-entrega').emit('change');
+    preencherEntrega(l, {...endereco, endereco:'Rua alternativa', complemento:'Apto 2'});
+    await l.calcular();
+    await l.selecionar('cotacao');
+    l.api.navegarEtapa('pagamento');
+    assert.match(l.el('#payment-address').textContent, /Rua alternativa, 10 · Apto 2/);
+    assert.equal(l.el('#payment-items').children.length, 1);
+    assert.ok(l.calls.every(c => c.path === '/fretes/cotacao'));
+});
+
+test('diferença de preço entre carrinho e cotação impede a confirmação', async () => {
+    const l = await loja(async () => json({subtotalProdutos:21, opcoes:[opcao()]}));
+    await l.calcular();
+    assert.match(l.el('#frete-feedback').textContent, /valor dos produtos mudou/);
+    assert.equal(l.api.podeIrParaEtapa('pagamento'), false);
+    assert.equal(l.el('#frete-opcoes').hidden, true);
+});
+
 test('checkout sem conta orienta login e nao cria pedido', async () => {
-    const l=await loja(compraOk,{semConta:true});await l.calcular();await l.selecionar('cotacao');await l.finalizar();
-    assert.ok(l.calls.every(c=>c.path==='/fretes/cotacao'));
+    const l = await loja(compraOk, {semConta:true});
+    l.api.navegarEtapa('entrega');
+    assert.equal(l.historico.destino, '/loja/conta?voltar=entrega');
+    assert.equal(l.api.etapa(), 'resumo');
+    await l.calcular();
+    await l.finalizar();
+    assert.equal(l.calls.length, 0);
     assert.match(l.el('#store-feedback').textContent,/conta/);
 });
 test('checkout da conta envia protecao contra formularios externos', async () => {
@@ -290,7 +334,7 @@ test('outro destino invalida o frete e preserva os rascunhos dos dois enderecos'
     l.form.elements.numero.value='10';l.form.elements.endereco.value='Rua principal';
     await l.calcular();await l.selecionar('cotacao');
     l.el('#endereco-entrega').value='outro';await l.el('#endereco-entrega').emit('change');
-    assert.equal(l.form.elements.cep.value,'');assert.equal(l.el('#frete-opcoes').disabled,true);
+    assert.equal(l.form.elements.cep.value,'');assert.equal(l.el('#frete-opcoes').hidden,true);
     l.form.elements.cep.value='22220000';l.form.elements.numero.value='99';l.form.elements.endereco.value='Rua alternativa';
     l.el('#endereco-entrega').value='principal';await l.el('#endereco-entrega').emit('change');
     assert.equal(l.form.elements.cep.value,'01001000');assert.equal(l.form.elements.numero.value,'10');
@@ -339,4 +383,14 @@ test('armazenamento indisponivel antes da compra impede envio sem protecao', asy
     const l=await loja(compraOk);await l.calcular();await l.selecionar('cotacao');l.bloquearArmazenamento();
     await l.finalizar();assert.equal(l.calls.filter(c=>c.path==='/checkout').length,0);
     assert.match(l.el('#store-feedback').textContent,/armazenamento/);
+});
+
+test('retorno do login abre a entrega e permite comparar fretes sem seleção automática', async () => {
+    const l = await loja(async () => json({subtotalProdutos:20, opcoes:[opcao(), {...opcao("rapido"), valor:25}]}), {hash:'#entrega'});
+    assert.equal(l.api.etapa(), 'entrega');
+    await l.calcular();
+    assert.equal(l.el('#frete-opcoes').children.length, 2);
+    assert.equal(l.el('#frete-opcoes').querySelector('input:checked'), undefined);
+    await l.selecionar('rapido');
+    assert.match(l.el('#frete-total').textContent, /45,00/);
 });

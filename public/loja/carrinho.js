@@ -15,6 +15,7 @@ let contaClienteAtual = null;
 let tentativaCheckout = null;
 async function carregarContaCheckout() {
     contaClienteAtual = await obterContaCliente();
+    document.querySelector(".checkout-conta").hidden = !contaClienteAtual;
     const aviso = document.querySelector("#checkout-conta-aviso");
     aviso.textContent = contaClienteAtual ? "Comprando como " + contaClienteAtual.cliente.nome : "Entre ou crie sua conta para finalizar. Seus produtos continuam no carrinho.";
     const linkConta = document.querySelector("#checkout-conta-link");
@@ -29,6 +30,7 @@ async function carregarContaCheckout() {
         checkoutForm.elements.email.value = contaClienteAtual.emailLogin;
         checkoutForm.elements.email.readOnly = true;
         checkoutForm.elements.cpf.readOnly = !!contaClienteAtual.cliente.cpf;
+        document.querySelector("#checkout-contato").open = !contaClienteAtual.cliente.cpf;
         buscaEndereco.sincronizar();
         configurarDestinoEntrega();
     }
@@ -41,7 +43,7 @@ const checkoutTotal = document.querySelector("#checkout-total");
 const paymentTotal = document.querySelector("#payment-total");
 const paymentEntrega = document.querySelector("#payment-entrega");
 const calcularFreteButton = document.querySelector("#calcular-frete");
-const freteSelect = document.querySelector("#frete-opcoes");
+const listaFretes = document.querySelector("#frete-opcoes");
 const freteFeedback = document.querySelector("#frete-feedback");
 let freteOpcoes = [];
 let freteConsulta = 0;
@@ -49,16 +51,17 @@ let freteSubtotal;
 let freteErro = "";
 let checkoutInicializado = false;
 let enviandoPedido = false;
-function obterFreteSelecionado() { return freteOpcoes.find(f => f.token === freteSelect.value); }
+function obterFreteSelecionado() { return freteOpcoes.find(f => f.token === listaFretes.querySelector("input:checked")?.value); }
 function invalidarFrete() {
     freteConsulta++;
     freteOpcoes = [];
     freteSubtotal = undefined;
     freteErro = "";
-    freteSelect.replaceChildren(new Option("Calcule o frete", ""));
-    freteSelect.disabled = true;
+    listaFretes.replaceChildren();
+    listaFretes.hidden = true;
     calcularFreteButton.disabled = false;
-    freteFeedback.textContent = "Calcule o frete para ver as opções.";
+    calcularFreteButton.textContent = "Calcular frete";
+    freteFeedback.textContent = "";
     atualizarTotais();
     salvarRascunho();
 }
@@ -99,13 +102,16 @@ function preencherEndereco(dados) {
     buscaEndereco.sincronizar();
 }
 
+function formatarEndereco(dados) {
+    const cep = dados.cep.replace(/^(\d{5})(\d{3})$/, "$1-$2");
+    return [dados.endereco + ", " + dados.numero, dados.complemento, dados.bairro,
+        dados.cidade + " / " + dados.estado.toUpperCase(), "CEP " + cep].filter(Boolean).join(" · ");
+}
+
 function atualizarResumoEndereco() {
     const dados = lerEnderecoEntrega();
-    const completo = enderecoCompleto(dados);
-    resumoEndereco.hidden = !completo;
-    resumoEndereco.textContent = completo
-        ? [dados.endereco + ", " + dados.numero, dados.complemento, dados.bairro, dados.cidade + " / " + dados.estado, "CEP " + dados.cep].filter(Boolean).join(" · ")
-        : "";
+    resumoEndereco.hidden = !enderecoCompleto(dados);
+    resumoEndereco.textContent = resumoEndereco.hidden ? "" : formatarEndereco(dados);
 }
 
 function configurarDestinoEntrega() {
@@ -216,7 +222,7 @@ function salvarRascunho() {
             observacao: checkoutForm.elements.observacao.value,
             cotacao: freteOpcoes.length ? {
                 chave: chaveDaCotacao(), subtotal: freteSubtotal,
-                opcoes: freteOpcoes, selecionada: freteSelect.value
+                opcoes: freteOpcoes, selecionada: obterFreteSelecionado()?.token
             } : null
         }));
     } catch { /* o carrinho continua funcionando sem rascunho */ }
@@ -244,11 +250,7 @@ function restaurarRascunho(restaurarCotacao = true) {
     if (restaurarCotacao && cotacao?.chave === chaveDaCotacao() && Array.isArray(cotacao.opcoes)) {
         const validas = cotacao.opcoes.filter(opcao => opcao?.expiraEm > Date.now());
         if (validas.length) {
-            exibirOpcoesFrete(validas, cotacao.subtotal);
-            if (validas.some(opcao => opcao.token === cotacao.selecionada)) {
-                freteSelect.value = cotacao.selecionada;
-                atualizarTotais();
-            }
+            exibirOpcoesFrete(validas, cotacao.subtotal, cotacao.selecionada);
         }
     }
     if (rascunho.etapa === "pagamento") {
@@ -358,6 +360,7 @@ function sincronizarCarrinhoComProdutos(produtos) {
 
 function definirEtapa(etapa) {
     etapaAtual = etapa;
+    if (etapa === "pagamento") atualizarRevisaoPedido();
 
     stepPanels.forEach((panel) => {
         panel.classList.toggle("active", panel.dataset.step === etapa);
@@ -405,7 +408,7 @@ function validarEntrega() {
     }
 
     definirEtapa("entrega");
-    camposEntrega.open = true;
+    campoInvalido.closest("details").open = true;
     setTimeout(() => campoInvalido.reportValidity());
 
     return false;
@@ -422,7 +425,7 @@ function validarFrete() {
     freteFeedback.textContent = frete ? "A cotação venceu. Calcule o frete novamente." :
         freteErro || (freteOpcoes.length ? "Selecione uma opção de entrega para continuar." : "Calcule e escolha o frete para continuar.");
     if (!calcularFreteButton.disabled) {
-        setTimeout(() => (freteSelect.disabled ? calcularFreteButton : freteSelect).focus());
+        setTimeout(() => (listaFretes.querySelector("input") ?? calcularFreteButton).focus());
     }
     return false;
 }
@@ -435,6 +438,10 @@ function podeIrParaEtapa(etapa) {
         return false;
     }
 
+    if (etapa !== "resumo" && !contaClienteAtual) {
+        location.assign("/loja/conta?voltar=entrega");
+        return false;
+    }
     if (etapa === "pagamento" && (!validarEntrega() || !validarFrete())) {
         return false;
     }
@@ -450,6 +457,29 @@ function navegarEtapa(etapa) {
     }
 }
 
+function prazoFrete(frete) {
+    return frete.prazoDias + (frete.prazoDias === 1 ? " dia útil" : " dias úteis");
+}
+
+function atualizarRevisaoPedido() {
+    const itens = Array.from(carrinho.values(), ({produto, quantidade}) => {
+        const linha = document.createElement("li");
+        const nome = document.createElement("span");
+        nome.textContent = quantidade + " × " + produto.nome;
+        const valor = document.createElement("strong");
+        valor.textContent = formatarMoeda(Number(produto.preco) * quantidade);
+        linha.append(nome, valor);
+        return linha;
+    });
+    document.querySelector("#payment-items").replaceChildren(...itens);
+    const endereco = lerEnderecoEntrega();
+    document.querySelector("#payment-address").textContent = formatarEndereco(endereco)
+        + (endereco.referencia ? " · Referência: " + endereco.referencia : "");
+    const frete = obterFreteSelecionado();
+    paymentEntrega.textContent = frete.transportadora + " · " + frete.servico + " · "
+        + prazoFrete(frete) + " após a postagem" + (frete.ambiente === "sandbox" ? " (simulação)" : "");
+}
+
 function atualizarTotais() {
     const subtotal = freteSubtotal ?? calcularTotal();
     const frete = obterFreteSelecionado();
@@ -460,7 +490,8 @@ function atualizarTotais() {
     const total = frete ? formatarMoeda(subtotal + frete.valor) : "Selecione a entrega";
     document.querySelector("#frete-total").textContent = total;
     paymentTotal.textContent = total;
-    paymentEntrega.textContent = frete ? frete.transportadora + " / " + frete.servico + " · frete " + formatarMoeda(frete.valor) : "";
+    document.querySelector("#payment-subtotal").textContent = formatarMoeda(subtotal);
+    document.querySelector("#payment-shipping").textContent = frete ? formatarMoeda(frete.valor) : "A calcular";
 }
 
 function alterarQuantidade(produtoId, novaQuantidade) {
@@ -518,7 +549,8 @@ function criarLinhaCarrinho(item) {
     const diminuir = document.createElement("button");
     diminuir.type = "button";
     diminuir.className = "ghost-button square-button";
-    diminuir.textContent = "-";
+    diminuir.textContent = "−";
+    diminuir.setAttribute("aria-label", (quantidade === 1 ? "Remover " : "Diminuir quantidade de ") + produto.nome);
     diminuir.addEventListener("click", () => alterarQuantidade(produto.id, quantidade - 1));
 
     const quantidadeTexto = document.createElement("strong");
@@ -528,6 +560,7 @@ function criarLinhaCarrinho(item) {
     aumentar.type = "button";
     aumentar.className = "ghost-button square-button";
     aumentar.textContent = "+";
+    aumentar.setAttribute("aria-label", "Aumentar quantidade de " + produto.nome);
     aumentar.disabled = quantidade >= produto.estoque;
     aumentar.addEventListener("click", () => alterarQuantidade(produto.id, quantidade + 1));
 
@@ -548,14 +581,19 @@ function renderizarCarrinho() {
     const botaoAvancar = document.querySelector('[data-next-step="entrega"]');
 
     if (itens.length === 0) {
-        cartItems.innerHTML = `<div class="empty-state">Seu carrinho esta vazio.</div>`;
+        cartItems.innerHTML = `<div class="empty-state">Seu carrinho está vazio.</div>`;
     } else {
         cartItems.replaceChildren(...itens.map(criarLinhaCarrinho));
     }
 
-    if (botaoAvancar) {
-        botaoAvancar.disabled = itens.length === 0;
-    }
+    const vazio = itens.length === 0;
+    botaoAvancar.hidden = clearCartButton.hidden = vazio;
+    botaoAvancar.textContent = contaClienteAtual ? "Continuar para entrega" : "Entrar ou criar conta";
+    document.querySelector("#empty-cart-link").hidden = !vazio;
+    const dica = document.querySelector("#cart-hint");
+    dica.hidden = vazio;
+    dica.textContent = contaClienteAtual ? "O frete será calculado na próxima etapa." :
+        "Entre para calcular o frete. Seus produtos ficam guardados no carrinho.";
 
     atualizarTotais();
 }
@@ -587,7 +625,7 @@ async function carregarProdutos() {
 }
 
 calcularFreteButton.addEventListener("click", async () => {
-    if (!validarCarrinho() || !validarEntrega()) return;
+    if (!contaClienteAtual || !validarCarrinho() || !validarEntrega()) return;
     invalidarFrete();
     const consulta = freteConsulta;
     calcularFreteButton.disabled = true;
@@ -595,6 +633,9 @@ calcularFreteButton.addEventListener("click", async () => {
     try {
         const resposta = await apiFetch("/fretes/cotacao", {method:"POST",body:JSON.stringify({cep:cepInput.value,itens:Array.from(carrinho.values()).map(i=>({produtoId:i.produto.id,quantidade:i.quantidade}))})});
         if (consulta !== freteConsulta) return;
+        if (Math.round(calcularTotal() * 100) !== Math.round(resposta.subtotalProdutos * 100)) {
+            throw new Error("O valor dos produtos mudou. Atualize a página e confira o carrinho antes de continuar.");
+        }
         exibirOpcoesFrete(resposta.opcoes, resposta.subtotalProdutos);
         salvarRascunho();
     } catch (erro) {
@@ -606,15 +647,32 @@ calcularFreteButton.addEventListener("click", async () => {
         if (consulta === freteConsulta) calcularFreteButton.disabled = false;
     }
 });
-function exibirOpcoesFrete(opcoes, subtotal) {
+function exibirOpcoesFrete(opcoes, subtotal, selecionada) {
     freteOpcoes = opcoes;
     freteSubtotal = subtotal;
-    freteSelect.replaceChildren(new Option("Selecione a entrega", ""), ...freteOpcoes.map(f=>new Option(f.transportadora + " / " + f.servico + " - " + formatarMoeda(f.valor) + " - " + f.prazoDias + " dias uteis apos postagem" + (f.ambiente === "sandbox" ? " (SIMULACAO)" : ""), f.token)));
-    freteSelect.disabled = false;
+    listaFretes.replaceChildren(...opcoes.map(frete => {
+        const opcao = document.createElement("label");
+        const radio = document.createElement("input");
+        radio.type = "radio";
+        radio.name = "frete";
+        radio.value = frete.token;
+        radio.checked = frete.token === selecionada;
+        const servico = document.createElement("span");
+        servico.textContent = frete.transportadora + " · " + frete.servico;
+        const prazo = document.createElement("small");
+        prazo.textContent = prazoFrete(frete)
+            + (frete.ambiente === "sandbox" ? " (simulação)" : "");
+        const preco = document.createElement("strong");
+        preco.textContent = formatarMoeda(frete.valor);
+        opcao.append(radio, servico, preco, prazo);
+        return opcao;
+    }));
+    listaFretes.hidden = false;
+    calcularFreteButton.textContent = "Recalcular frete";
     freteFeedback.textContent = "Escolha uma opção. O prazo começa após a postagem.";
     atualizarTotais();
 }
-freteSelect.addEventListener("change", () => {
+listaFretes.addEventListener("change", () => {
     atualizarTotais();
     salvarRascunho();
 });
@@ -731,6 +789,10 @@ try {
     else {
         await carregarProdutos();
         restaurarRascunho();
+        if (location.hash === "#entrega" && contaClienteAtual) {
+            history.replaceState(history.state, "", location.pathname + location.search);
+            if (carrinho.size && etapaAtual === "resumo") definirEtapa("entrega");
+        }
     }
     checkoutInicializado = true;
     salvarRascunho();

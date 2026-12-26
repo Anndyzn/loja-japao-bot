@@ -5,6 +5,7 @@ import { destinoAposLogin, urlLoginPara, exigirContaNaPagina } from '../public/l
 test('login normal volta a vitrine e caminhos externos nunca sao usados',()=>{
     for(const busca of ['', '?voltar=https://fora.example', '?voltar=//fora.example', '?voltar=__proto__', '?voltar=constructor']) assert.equal(destinoAposLogin(busca),'/loja');
     assert.equal(destinoAposLogin('?voltar=carrinho'),'/loja/carrinho');
+    assert.equal(destinoAposLogin('?voltar=entrega'),'/loja/carrinho#entrega');
 });
 test('login preserva o produto solicitado ou o numero do pedido',()=>{
     const busca=new URLSearchParams({produtoId:'12',produto:'Pocky & chocolate',descricao:'Caixa pequena',clienteId:'99'});

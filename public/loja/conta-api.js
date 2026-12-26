@@ -13,7 +13,7 @@ export async function obterContaCliente() {
 }
 
 // Aceita somente paginas da loja, nunca um endereco externo enviado pela URL.
-const destinosLogin = { carrinho: "/loja/carrinho", solicitacao: "/loja/solicitacao", acompanhamento: "/loja/acompanhamento" };
+const destinosLogin = { carrinho: "/loja/carrinho", entrega: "/loja/carrinho#entrega", solicitacao: "/loja/solicitacao", acompanhamento: "/loja/acompanhamento" };
 function parametrosRetorno(acao, busca) {
     const origem = new URLSearchParams(busca);
     const resultado = new URLSearchParams();
