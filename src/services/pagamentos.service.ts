@@ -129,7 +129,7 @@ export async function criarPagamento(
             };
         }
 
-        if (pedido.status === "pago" || pedido.status === "enviado") {
+        if (pedido.status === "pago" || (pedido.status === "enviado" || pedido.status === "entregue")) {
             return {
                 mensagemErro: "Pedido ja foi pago"
             };

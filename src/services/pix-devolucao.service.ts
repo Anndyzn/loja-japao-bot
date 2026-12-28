@@ -37,7 +37,7 @@ export async function registrarDevolucaoPix(
                 }
             });
             if (!pedido) throw new ErroDevolucaoPix("Pedido não encontrado.", 404);
-            const devolucaoAposEnvio = pedido.status === "enviado" && pedido.solicitacoesPosVenda.length > 0;
+            const devolucaoAposEnvio = (pedido.status === "enviado" || pedido.status === "entregue") && pedido.solicitacoesPosVenda.length > 0;
             if (pedido.status !== "cancelado" && !devolucaoAposEnvio) {
                 throw new ErroDevolucaoPix("Registre a devolução em um pedido cancelado ou enviado com solicitação de devolução.", 409);
             }

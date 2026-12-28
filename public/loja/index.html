@@ -14,10 +14,10 @@
             </a>
 
             <div class="topbar-actions">
-                <a class="cart-link muted-link" href="/loja/conta" id="loja-conta-link">Entrar</a>
-                <a class="cart-link muted-link" href="/loja/solicitacao">Solicitar produto</a>
-                <a class="cart-link muted-link" href="/loja/acompanhamento">Acompanhar pedido</a>
-                <a class="cart-link" href="/loja/carrinho">
+                <a class="cart-link muted-link" href="/loja/conta" data-icone="Conta"><span id="loja-conta-link">Entrar</span></a>
+                <a class="cart-link muted-link" href="/loja/solicitacao" data-icone="Solicitar">Solicitar produto</a>
+                <a class="cart-link muted-link" href="/loja/acompanhamento" data-icone="Pedidos">Acompanhar pedido</a>
+                <a class="cart-link" data-icone="Carrinho" href="/loja/carrinho">
                     <span>Carrinho</span>
                     <strong id="cart-count">0</strong>
                 </a>
@@ -83,7 +83,7 @@
             <p id="store-feedback" class="feedback" role="status"></p>
         </section>
 
-        <button id="floating-cart-button" class="floating-cart-button" type="button">
+        <button data-icone="Carrinho" id="floating-cart-button" class="floating-cart-button" type="button">
             <span>Ver carrinho</span>
             <strong id="floating-cart-count">0</strong>
             <span id="floating-cart-total"></span>
@@ -94,7 +94,7 @@
             <div class="drawer-header">
                 <div>
                     <p class="eyebrow">Pedido</p>
-                    <h2>Carrinho</h2>
+                    <h2 data-icone="Carrinho">Carrinho</h2>
                 </div>
                 <button id="close-cart-drawer" aria-label="Fechar carrinho" class="ghost-button square-button" type="button">x</button>
             </div>

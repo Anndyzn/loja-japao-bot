@@ -86,6 +86,32 @@ test('pedido pendente com cancelamento em análise orienta a aguardar e oculta a
     assert.equal(trackingResult.children[2], quadroPagamento);
 });
 
+test('Pix devolvido separa resposta encerrada da ajuda e mantém atendimento aberto em destaque', () => {
+    const trecho = source.slice(source.indexOf('function criarAtendimentoPedido('), source.indexOf('async function buscarPedido('));
+    class Item extends Elemento { setAttribute() {} }
+    const trackingResult = new Item();
+    const renderizar = vm.runInNewContext(trecho + '; renderizarPedido', {
+        trackingResult, document: { createElement: () => new Item() },
+        Option: class {}, obterIndiceStatus: () => 3, formatarData: String, formatarMoeda: String,
+        criarResumoValoresPedido: () => new Item(), criarItemPedido: () => new Item()
+    });
+    const encerrada = { tipo: 'devolucao', status: 'encerrada', resolucao: 'Pix devolvido.' };
+    const pedido = { pedidoId: 1, status: 'entregue', cliente: { nome: 'Teste' }, itens: [],
+        pagamento: { metodo: 'pix', status: 'reembolsado', valor: 96.1 }, solicitacoesPosVenda: [encerrada] };
+    renderizar(pedido);
+    const [, detalhes, historico, ajuda] = trackingResult.children;
+    assert.equal(detalhes.open, false);
+    assert.equal(historico.open, false);
+    assert.match(historico.children[1].children[1].textContent, /Pix devolvido/);
+    assert.equal(ajuda.open, false);
+    assert.equal(ajuda.children[1].children[0].className, 'tracking-help-form');
+    renderizar({ ...pedido, solicitacoesPosVenda: [{ tipo: 'problema', status: 'em_atendimento' }, encerrada] });
+    const ativo = trackingResult.children[1];
+    assert.equal(ativo.open, true);
+    assert.equal(ativo.children[1].children.length, 1);
+    assert.equal(trackingResult.children[3].open, false);
+});
+
 test('pedido enviado pergunta se recebeu e direciona cancelamento ou devolução', async () => {
     const trecho = source.slice(source.indexOf('function criarAtendimentoPedido('), source.indexOf('function renderizarPedido('));
     const enviados = [];

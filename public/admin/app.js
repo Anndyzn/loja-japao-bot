@@ -35,6 +35,7 @@ const produtoPublicadoNaLoja = document.querySelector("#produto-publicado-na-loj
 const produtoTipoEnvio = document.querySelector("#produto-tipo-envio");
 const produtoFiltrosForm = document.querySelector("#produto-filtros-form");
 const produtoNomeFiltro = document.querySelector("#produto-nome-filtro");
+const produtoMarcaFiltro = document.querySelector("#produto-marca-filtro");
 const produtoPublicadoFiltro = document.querySelector("#produto-publicado-filtro");
 const produtoTipoEnvioFiltro = document.querySelector("#produto-tipo-envio-filtro");
 const produtoEstoqueBaixoFiltro = document.querySelector("#produto-estoque-baixo-filtro");
@@ -43,6 +44,13 @@ const produtoMedidasIncompletasFiltro = document.querySelector("#produto-medidas
 const camposMedidasProduto = ["pesoKg", "alturaCm", "larguraCm", "comprimentoCm"];
 const produtosTbody = document.querySelector("#produtos-tbody");
 const produtoListaResumo = document.querySelector("#produto-lista-resumo");
+const produtoPaginacao = document.querySelector("#produto-paginacao");
+const produtoPaginaAnterior = document.querySelector("#produto-pagina-anterior");
+const produtoPaginaProxima = document.querySelector("#produto-pagina-proxima");
+const produtoPaginaInfo = document.querySelector("#produto-pagina-info");
+let produtoPaginaAtual = 1;
+let produtoFiltrosAtuais = "";
+let produtoConsultaAtual = 0;
 const clientesTbody = document.querySelector("#clientes-tbody");
 const clienteListaResumo = document.querySelector("#cliente-lista-resumo");
 const clienteFiltrosForm = document.querySelector("#cliente-filtros-form");
@@ -374,6 +382,7 @@ function obterDescricaoStatusPedido(status) {
         pendente: "foi recebido e aguarda pagamento",
         pago: "teve o pagamento confirmado e está em preparação",
         enviado: "foi enviado",
+        entregue: "foi entregue",
         cancelado: "foi cancelado"
     };
 
@@ -459,24 +468,29 @@ function montarMensagemWhatsAppPedidoEtapa(pedido, etapa) {
     return [saudacao, texto, acompanhamento].join("\n\n");
 }
 
-function formatarErroLogin(erro) {
-    const tentarNovamenteEm = erro.dados?.tentarNovamenteEm;
+function aguardarLiberacaoLogin(segundos) {
+    const email = loginEmail.value.trim().toLowerCase();
+    const fim = Date.now() + segundos * 1000;
+    loginSenha.value = "";
+    setFeedback(loginFeedback, "Muitas tentativas. Aguarde para entrar com este e-mail.", "error");
+    let timer;
 
-    if (erro.status !== 429 || !tentarNovamenteEm) {
-        return erro.message;
+    function atualizar() {
+        clearTimeout(timer);
+        const restante = Math.ceil((fim - Date.now()) / 1000);
+        if (restante <= 0 || loginEmail.value.trim().toLowerCase() !== email) {
+            loginEmail.removeEventListener("input", atualizar);
+            loginSubmit.disabled = false;
+            loginSubmit.textContent = "Entrar";
+            setFeedback(loginFeedback, restante <= 0 ? "Você já pode tentar novamente." : "");
+            return;
+        }
+        loginSubmit.disabled = true;
+        loginSubmit.textContent = "Aguarde " + Math.floor(restante / 60) + ":" + String(restante % 60).padStart(2, "0");
+        timer = setTimeout(atualizar, 1000);
     }
-
-    const dataTentativa = new Date(tentarNovamenteEm);
-
-    if (Number.isNaN(dataTentativa.getTime())) {
-        return erro.message;
-    }
-
-    return erro.message + " Tente novamente as " +
-        dataTentativa.toLocaleTimeString("pt-BR", {
-            hour: "2-digit",
-            minute: "2-digit"
-        }) + ".";
+    loginEmail.addEventListener("input", atualizar);
+    atualizar();
 }
 
 function normalizarTexto(texto) {
@@ -713,7 +727,7 @@ function atualizarResumoListaPedidos(resposta) {
     const acoes = resumo.acoes;
     pedidoListaResumo.textContent = resposta.total + " pedidos encontrados | Total " + formatarMoeda(resumo.valorTotal) +
         " | Pendentes " + resumo.pendentes + " | Pagos " + resumo.pagos +
-        " | Enviados " + resumo.enviados + " | Cancelados " + resumo.cancelados +
+        " | Enviados " + resumo.enviados + " | Entregues " + (resumo.entregues ?? 0) + " | Cancelados " + resumo.cancelados +
         " | Pos-venda " + acoes.pos_venda + " | Pagamento pendente " + acoes.pix + " | Rastreio " + acoes.rastreio + " | Envio " + acoes.envio;
 }
 
@@ -756,7 +770,7 @@ function atualizarResumoListaPagamentos(pagamentos) {
         " | Pix " + pix + " | Cartao " + cartao + " | Boleto " + boleto;
 }
 
-function atualizarResumoListaProdutos(produtos) {
+function atualizarResumoListaProdutos(produtos, totalPaginas) {
     const quantidade = produtos.length;
     const publicados = produtos.filter((produto) => produto.publicadoNaLoja).length;
     const internos = quantidade - publicados;
@@ -768,7 +782,8 @@ function atualizarResumoListaProdutos(produtos) {
     }, 0);
     const textoQuantidade = quantidade === 1 ? "1 produto listado" : quantidade + " produtos listados";
 
-    produtoListaResumo.textContent = textoQuantidade + " | Loja " + publicados +
+    const escopoResumo = totalPaginas > 1 ? " nesta página" : "";
+    produtoListaResumo.textContent = textoQuantidade + escopoResumo + " | Loja " + publicados +
         " | Internos " + internos + " | Estoque baixo " + estoqueBaixo +
         " | Sem medidas de envio " + semMedidas + " | Itens em estoque " + estoqueTotal + " | Valor estoque " + formatarMoeda(valorEstoque);
 }
@@ -1086,6 +1101,7 @@ async function apiFetch(caminho, opcoes = {}) {
         const erro = new Error(mensagem);
         erro.status = resposta.status;
         erro.dados = conteudo;
+        if (resposta.status === 429) erro.esperaSegundos = Number(resposta.headers?.get("Retry-After"));
 
         if (resposta.status === 401 && adminLogado && caminho !== "/auth/sessao") {
             erro.sessaoEncerrada = true;
@@ -1768,12 +1784,14 @@ async function carregarCategoriasProdutos() {
     return categoriasProdutosCarregadas;
 }
 
-function criarCelulaNomeCategoriaProduto(produto) {
+function criarCelulaIdentificacaoProduto(produto) {
     const caixa = document.createElement("div");
-    const nome = document.createElement("strong");nome.textContent = produto.nome;
-    const categoria = document.createElement("span");categoria.className = "produto-categoria-legenda";
-    categoria.textContent = produto.categoriaNome || "Sem categoria";
-    caixa.append(nome, categoria);
+    const nome = document.createElement("strong");
+    nome.textContent = produto.nome;
+    const legenda = document.createElement("span");
+    legenda.className = "produto-legenda";
+    legenda.textContent = [produto.marca, produto.categoriaNome || "Sem categoria"].filter(Boolean).join(" · ");
+    caixa.append(nome, legenda);
     return criarCelulaComConteudo(caixa);
 }
 
@@ -1805,7 +1823,7 @@ function criarLinhaProduto(produto) {
     tr.append(
         criarCelula(produto.id),
         criarCelulaFotoProduto(produto),
-        criarCelulaNomeCategoriaProduto(produto),
+        criarCelulaIdentificacaoProduto(produto),
         criarCelula(formatarMoeda(produto.preco)),
         criarCelula(produto.estoque),
         criarCelulaComConteudo(
@@ -2021,17 +2039,20 @@ function fecharModalProduto() {
     liberarScrollPagina();
 }
 
-async function carregarProdutos() {
-    await carregarCategoriasProdutos();
+async function carregarProdutos(paginaSolicitada) {
+    window.clearTimeout(produtoFiltroTimer);
+    const consulta = ++produtoConsultaAtual;
     const parametros = new URLSearchParams({ limite: "50" });
     if (produtoCategoriaFiltro.value) parametros.set("categoria", produtoCategoriaFiltro.value);
     const nome = produtoNomeFiltro.value.trim();
+    const marca = produtoMarcaFiltro.value.trim();
     const publicadoNaLoja = produtoPublicadoFiltro.value;
     const tipoEnvio = produtoTipoEnvioFiltro.value;
 
     if (nome) {
         parametros.set("nome", nome);
     }
+    if (marca) parametros.set("marca", marca);
 
     if (publicadoNaLoja) {
         parametros.set("publicadoNaLoja", publicadoNaLoja);
@@ -2049,14 +2070,44 @@ async function carregarProdutos() {
         parametros.set("medidasIncompletas", "true");
     }
 
-    const resposta = await apiFetch("/produtos?" + parametros.toString());
-    const produtos = obterListaPaginada(resposta);
+    const filtros = parametros.toString();
+    const pagina = filtros === produtoFiltrosAtuais ? (paginaSolicitada ?? produtoPaginaAtual) : 1;
+    parametros.set("pagina", String(pagina));
+    produtoPaginaAnterior.disabled = true;
+    produtoPaginaProxima.disabled = true;
+    produtoPaginaInfo.textContent = "Carregando produtos…";
+    produtosTbody.setAttribute("aria-busy", "true");
 
-    produtosTbody.replaceChildren(
-        ...(produtos.length > 0 ? produtos.map(criarLinhaProduto) : [criarLinhaVazia(9, "Nenhum produto encontrado")])
-    );
+    try {
+        await carregarCategoriasProdutos();
+        if (consulta !== produtoConsultaAtual) return;
+        const resposta = await apiFetch("/produtos?" + parametros.toString());
+        if (consulta !== produtoConsultaAtual) return;
 
-    atualizarResumoListaProdutos(produtos);
+        const { dados: produtos, totalPaginas, total } = resposta;
+        const ultimaPagina = Math.max(1, totalPaginas);
+        if (pagina > ultimaPagina) return await carregarProdutos(ultimaPagina);
+
+        produtoFiltrosAtuais = filtros;
+        produtoPaginaAtual = pagina;
+        produtosTbody.replaceChildren(
+            ...(produtos.length ? produtos.map(criarLinhaProduto) : [criarLinhaVazia(9, "Nenhum produto encontrado")])
+        );
+        atualizarResumoListaProdutos(produtos, totalPaginas);
+
+        produtoPaginacao.classList.toggle("hidden", totalPaginas <= 1);
+        produtoPaginaInfo.textContent = `Página ${pagina} de ${totalPaginas} · ${total} produtos encontrados`;
+        produtoPaginaAnterior.disabled = pagina <= 1;
+        produtoPaginaProxima.disabled = pagina >= ultimaPagina;
+    } catch (erro) {
+        if (consulta !== produtoConsultaAtual || erro.sessaoEncerrada) return;
+        produtosTbody.replaceChildren(criarLinhaVazia(9, "Não foi possível carregar os produtos. Tente Buscar novamente."));
+        produtoListaResumo.textContent = "";
+        produtoPaginacao.classList.add("hidden");
+        if (activeView === "produtos") setFeedback(appFeedback, erro.message, "error");
+    } finally {
+        if (consulta === produtoConsultaAtual) produtosTbody.removeAttribute("aria-busy");
+    }
 }
 
 async function preencherProdutoPorSolicitacao(solicitacao) {
@@ -2485,7 +2536,7 @@ function criarMetricaCliente(rotulo, valor) {
 
 function criarMetricasCliente(pedidos, solicitacoes) {
     const faturados = pedidos.filter((pedido) => {
-        return !pedido.pixManualReembolsado && (pedido.status === "pago" || pedido.status === "enviado");
+        return !pedido.pixManualReembolsado && ["pago", "enviado", "entregue"].includes(pedido.status);
     });
 
     const totalConfirmado = faturados.reduce((soma, pedido) => soma + Number(pedido.total), 0);
@@ -3040,7 +3091,7 @@ function criarRastreioPedido(pedido) {
 }
 
 function descreverStatusPedido(status) {
-    return { pendente: "Aguardando pagamento", pago: "Pago", enviado: "Enviado", cancelado: "Cancelado" }[status] || status;
+    return { pendente: "Aguardando pagamento", pago: "Pago", enviado: "Enviado", entregue: "Entregue", cancelado: "Cancelado" }[status] || status;
 }
 
 function descreverEstadoMercadoPago(status, detalhe) {
@@ -3114,10 +3165,50 @@ function criarEstadoEmailPedido(email, assunto) {
     return linha;
 }
 
+function criarOrientacaoPosVenda(pedidoId, item) {
+    const painel = document.createElement("div");
+    const rotulo = document.createElement("label");
+    rotulo.textContent = "Orientação para o cliente";
+    const campo = document.createElement("textarea");
+    campo.maxLength = 500;
+    campo.value = item.orientacao ?? "";
+    campo.placeholder = "Explique o próximo passo ao cliente.";
+    rotulo.append(campo);
+    const publicar = criarBotao("Publicar orientação");
+    const aviso = document.createElement("p");
+    aviso.setAttribute("role", "status");
+    aviso.textContent = "Visível no acompanhamento do pedido. Não envia e-mail nem encerra o atendimento.";
+    publicar.addEventListener("click", async () => {
+        const orientacao = campo.value.trim();
+        if (!orientacao) {
+            aviso.textContent = "Escreva uma orientação antes de publicar.";
+            campo.focus();
+            return;
+        }
+        publicar.disabled = true;
+        campo.readOnly = true;
+        aviso.textContent = "Publicando…";
+        try {
+            await apiFetch("/pedidos/" + pedidoId + "/pos-venda/" + item.id, {
+                method: "PATCH", body: JSON.stringify({ orientacao })
+            });
+            campo.value = orientacao;
+            aviso.textContent = "Orientação publicada no acompanhamento. Atendimento continua aberto.";
+        } catch (erro) {
+            aviso.textContent = erro.message;
+        } finally {
+            publicar.disabled = false;
+            campo.readOnly = false;
+        }
+    });
+    painel.append(rotulo, publicar, aviso);
+    return painel;
+}
+
 function criarSecaoPosVendaPedido(pedido, solicitacoes) {
     const secao = criarSecaoPedido("Cancelamento e devolução");
     const aviso = document.createElement("p");
-    aviso.textContent = pedido.status === "enviado"
+    aviso.textContent = ["enviado", "entregue"].includes(pedido.status)
         ? "Registre a resposta ao cliente antes de encerrar o atendimento. Se devolver o Pix, registre a devolução na aba Pagamento após a confirmação no banco."
         : "Registre a resposta ao cliente antes de encerrar o atendimento. Para cancelar um pedido pago por Pix manual e registrar a devolução, abra a aba Pagamento.";
     secao.append(aviso);
@@ -3138,6 +3229,12 @@ function criarSecaoPosVendaPedido(pedido, solicitacoes) {
         const mensagem = document.createElement("p");
         mensagem.textContent = item.descricao || "Cliente nao informou detalhes.";
         bloco.append(titulo, data, mensagem);
+        if (item.status === "em_atendimento") bloco.append(criarOrientacaoPosVenda(pedido.id, item));
+        if (item.status === "encerrada" && item.orientacao) {
+            const anterior = document.createElement("p");
+            anterior.textContent = "Última orientação: " + item.orientacao;
+            bloco.append(anterior);
+        }
         if (item.emailRecebimento) bloco.append(criarEstadoEmailPedido(item.emailRecebimento, "E-mail de recebimento"));
         if (item.resolucao) {
             const resposta = document.createElement("p");
@@ -3169,7 +3266,8 @@ function criarSecaoPosVendaPedido(pedido, solicitacoes) {
                 acoes.append(atender);
             }
             const resolucao = document.createElement("textarea");
-            resolucao.placeholder = "Explique a solucao para o cliente (minimo 10 caracteres)";
+            resolucao.placeholder = "Descreva a solução final (mínimo de 10 caracteres).";
+            resolucao.setAttribute("aria-label", "Resposta final para encerrar o atendimento");
             resolucao.maxLength = 500;
             resolucao.rows = 3;
             const encerrar = criarBotao(item.tipo === "cancelamento" && pedido.status === "pago" && pedido.envioPausadoPorCancelamento
@@ -3206,6 +3304,73 @@ function criarSecaoPosVendaPedido(pedido, solicitacoes) {
             bloco.append(resolucao, acoes, feedback);
         }
         secao.append(bloco);
+    }
+    return secao;
+}
+
+function criarConferenciaEstoque(pedido) {
+    const secao = criarSecaoPedido("Estoque da devolução");
+    const aviso = document.createElement("p");
+    aviso.textContent = "Confira o produto recebido antes de decidir. Reponha apenas unidades próprias para revenda, sem contar as que já foram ajustadas manualmente.";
+    secao.append(aviso);
+
+    for (const item of pedido.itens) {
+        const bloco = document.createElement("div");
+        bloco.className = "pedido-pos-venda-item";
+        const titulo = document.createElement("strong");
+        titulo.textContent = item.nomeProduto + " · " + item.quantidade + " un. no pedido";
+        const feedback = document.createElement("p");
+        feedback.setAttribute("role", "status");
+        function exibirResultado(registro) {
+            const qtd = registro.quantidadeReposta;
+            feedback.textContent = (qtd === 0 ? "Sem reposição" : qtd + " un. devolvida(s) ao estoque") +
+                " · " + formatarData(registro.estoqueConferidoEm);
+            bloco.replaceChildren(titulo, feedback);
+        }
+        secao.append(bloco);
+        if (item.estoqueConferidoEm) {
+            exibirResultado(item);
+            continue;
+        }
+
+        const form = document.createElement("form");
+        form.className = "reposicao-item";
+        const rotulo = document.createElement("label");
+        rotulo.textContent = "Unidades para revenda";
+        const campo = document.createElement("input");
+        campo.type = "number";
+        campo.min = "1";
+        campo.max = String(item.quantidade);
+        campo.required = true;
+        campo.placeholder = "Até " + item.quantidade;
+        rotulo.append(campo);
+        const repor = criarBotao("Repor no estoque");
+        repor.type = "submit";
+        const descartar = criarBotao("Não repor");
+        descartar.type = "button";
+        async function registrar(quantidade) {
+            const acao = quantidade === 0 ? "Não repor nenhuma unidade de " :
+                "Repor " + quantidade + " de " + item.quantidade + " unidade(s) de ";
+            if (repor.disabled || !window.confirm(acao + item.nomeProduto + "? A decisão vale para todo este item e só pode ser registrada uma vez.")) return;
+            repor.disabled = descartar.disabled = campo.disabled = true;
+            feedback.textContent = "Registrando…";
+            try {
+                const registro = await apiFetch("/pedidos/" + pedido.id + "/itens/" + item.itemId + "/reposicao", {
+                    method: "PATCH", body: JSON.stringify({ quantidade })
+                });
+                exibirResultado(registro);
+            } catch (erro) {
+                feedback.textContent = erro.message;
+                repor.disabled = descartar.disabled = campo.disabled = false;
+            }
+        }
+        form.addEventListener("submit", evento => {
+            evento.preventDefault();
+            void registrar(campo.valueAsNumber);
+        });
+        descartar.addEventListener("click", () => registrar(0));
+        form.append(rotulo, repor, descartar);
+        bloco.append(titulo, form, feedback);
     }
     return secao;
 }
@@ -3398,7 +3563,7 @@ function renderizarDetalhesPedido(pedido, cliente, pagamentos, solicitacoesPosVe
     const [pagamento] = pagamentos;
     const temPixManualAprovado = !pedido.pagamentoMercadoPagoIniciado && pagamentos.length === 1 &&
         pagamento.metodo === "pix" && pagamento.status === "aprovado" && !pagamento.origemMercadoPago;
-    const devolucaoAposEnvio = pedido.status === "enviado" && solicitacoesPosVenda.some(item => item.tipo === "devolucao");
+    const devolucaoAposEnvio = ["enviado", "entregue"].includes(pedido.status) && solicitacoesPosVenda.some(item => item.tipo === "devolucao");
     const podeRegistrarDevolucaoPix = (pedido.status === "cancelado" && !pedido.pagamentoMercadoPagoIniciado && (!pagamento || temPixManualAprovado)) ||
         (devolucaoAposEnvio && temPixManualAprovado);
     const formularioDevolucao = podeRegistrarDevolucaoPix ? criarFormularioDevolucaoPix(pedido, pagamento) : null;
@@ -3490,6 +3655,9 @@ function renderizarDetalhesPedido(pedido, cliente, pagamentos, solicitacoesPosVe
         secoesGerais.push(observacao);
     }
     const secaoPosVenda = solicitacoesPosVenda.length ? criarSecaoPosVendaPedido(pedido, solicitacoesPosVenda) : null;
+    if (devolucaoAposEnvio && pixReembolsado && pedido.tipoEnvio === "nacional") {
+        secoesGerais.push(criarConferenciaEstoque(pedido));
+    }
     if (secaoPosVenda) secoesGerais.push(secaoPosVenda);
 
     const abas = criarAbasPedido([
@@ -3693,6 +3861,15 @@ function obterProximaAcaoPedido(pedido) {
                 : "Pagamento confirmado. Falta transportadora e codigo.",
             status: "cotada",
             prioridade: "rastreio"
+        };
+    }
+
+    if (pedido.status === "entregue") {
+        return {
+            texto: "Entrega confirmada",
+            detalhe: "O cliente confirmou o recebimento.",
+            status: "entregue",
+            prioridade: "ok"
         };
     }
 
@@ -4580,10 +4757,13 @@ loginForm.addEventListener("submit", async (evento) => {
         loginForm.reset();
         await mostrarApp();
     } catch (erro) {
-        setFeedback(loginFeedback, formatarErroLogin(erro), "error");
-    } finally {
-        loginSubmit.disabled = false;
+        if (erro.status === 429 && erro.esperaSegundos > 0) {
+            aguardarLiberacaoLogin(erro.esperaSegundos);
+            return;
+        }
+        setFeedback(loginFeedback, erro.message, "error");
     }
+    loginSubmit.disabled = false;
 });
 
 senhaForm.addEventListener("submit", async (evento) => {
@@ -4708,10 +4888,9 @@ produtoFiltrosForm.addEventListener("submit", async (evento) => {
 
 produtoFiltrosLimpar.addEventListener("click", async () => {
     produtoFiltrosForm.reset();
-    window.clearTimeout(produtoFiltroTimer);
 
     if (activeView === "produtos") {
-        await carregarProdutos();
+        await carregarProdutos(1);
     }
 });
 
@@ -4719,6 +4898,7 @@ produtoCategoriaFiltro.addEventListener("change", async () => {
     if (activeView === "produtos") await carregarProdutos();
 });
 produtoNomeFiltro.addEventListener("input", agendarBuscaProdutos);
+produtoMarcaFiltro.addEventListener("input", agendarBuscaProdutos);
 produtoPublicadoFiltro.addEventListener("change", async () => {
     if (activeView === "produtos") {
         await carregarProdutos();
@@ -4734,6 +4914,12 @@ produtoEstoqueBaixoFiltro.addEventListener("change", async () => {
     if (activeView === "produtos") {
         await carregarProdutos();
     }
+});
+produtoPaginaAnterior.addEventListener("click", () => {
+    if (!produtoPaginaAnterior.disabled) void carregarProdutos(produtoPaginaAtual - 1);
+});
+produtoPaginaProxima.addEventListener("click", () => {
+    if (!produtoPaginaProxima.disabled) void carregarProdutos(produtoPaginaAtual + 1);
 });
 
 clienteFiltrosForm.addEventListener("submit", async (evento) => {

@@ -16,6 +16,7 @@ function obterMensagemAcompanhamento(status: StatusPedido) {
         return "Pedido enviado.";
     }
 
+    if (status === "entregue") return "Entrega confirmada.";
     return "Pedido cancelado.";
 }
 
@@ -81,7 +82,7 @@ export async function obterAcompanhamentoPedido(pedidoId: number, clienteAutenti
             ? "Pagamento em revisao. Fale com a loja antes de continuar." : obterMensagemAcompanhamento(pedido.status)),
         devolucaoPixPendente,
         ...obterDadosPixManual(pagamentoAprovado || mercadoPago.iniciada ? undefined : { ...pedido, envioPausadoPorCancelamento }),
-        rastreio: pedido.status === "enviado" && pedido.transportadora && pedido.codigoRastreio
+        rastreio: (pedido.status === "enviado" || pedido.status === "entregue") && pedido.transportadora && pedido.codigoRastreio
             ? { transportadora: pedido.transportadora, codigo: pedido.codigoRastreio }
             : null,
         cliente: {
@@ -119,6 +120,7 @@ export async function obterAcompanhamentoPedido(pedidoId: number, clienteAutenti
         }),
         solicitacoesPosVenda: pedido.solicitacoesPosVenda.map(item => ({
             id: item.id, tipo: item.tipo, descricao: item.descricao, status: item.status,
+            orientacao: item.status === "em_atendimento" ? item.orientacao : null,
             resolucao: item.resolucao, criadoEm: item.criadoEm.toISOString()
         })),
         total: Number(pedido.total),

@@ -151,7 +151,7 @@ export function listarCategoriasProdutos(_req: Request, res: Response) {
 
 export async function listarProdutos(req: Request, res: Response) {
     res.setHeader("Cache-Control", "no-store");
-    const { categoria, nome, estoqueBaixo, publicadoNaLoja, medidasIncompletas, tipoEnvio, pagina, limite } = req.query;
+    const { categoria, nome, marca, estoqueBaixo, publicadoNaLoja, medidasIncompletas, tipoEnvio, pagina, limite } = req.query;
     const adminAutenticado = Boolean(res.locals.adminAutenticado);
 
     if (categoria !== undefined && (typeof categoria !== "string" || (categoria !== "sem_categoria" && validarCategoriaProduto(categoria)))) {
@@ -162,6 +162,10 @@ export async function listarProdutos(req: Request, res: Response) {
         return res.status(400).json({
             mensagem: "Filtro nome deve ser texto"
         });
+    }
+
+    if (marca !== undefined && (typeof marca !== "string" || marca.trim().length > 120)) {
+        return res.status(400).json({ mensagem: "Filtro de marca deve ser um texto de até 120 caracteres" });
     }
 
     if (estoqueBaixo !== undefined && estoqueBaixo !== "true" && estoqueBaixo !== "false") {
@@ -193,6 +197,7 @@ export async function listarProdutos(req: Request, res: Response) {
     const produtosFiltrados = await obterProdutosFiltrados({
         categoria: categoria === "sem_categoria" ? null : typeof categoria === "string" ? categoria : undefined,
         nome: typeof nome === "string" && nome.trim() !== "" ? nome.trim() : undefined,
+        marca: marca?.trim() || undefined,
         estoqueBaixo: estoqueBaixo === "true",
         medidasIncompletas: medidasIncompletas === "true",
         publicadoNaLoja: adminAutenticado && publicadoNaLoja === undefined ? undefined : publicadoNaLoja !== "false",

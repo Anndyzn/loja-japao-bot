@@ -326,10 +326,10 @@ export function validarItensPedido(itens: unknown, observacao: unknown) {
 }
 
 export function validarAtualizacaoStatusPedido(status: unknown) {
-    const statusValidos = ["pendente", "pago", "enviado", "cancelado"];
+    const statusValidos = ["pendente", "pago", "enviado", "entregue", "cancelado"];
 
     if (typeof status !== "string" || !statusValidos.includes(status)) {
-        return "Status deve ser pendente, pago, enviado ou cancelado";
+        return "Status deve ser pendente, pago, enviado, entregue ou cancelado";
     }
 
     return undefined;

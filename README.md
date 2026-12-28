@@ -1425,6 +1425,36 @@ Documentacao consultada: [calculo por produtos](https://docs.melhorenvio.com.br/
 e [ambiente sandbox](https://docs.melhorenvio.com.br/docs/sandbox).
 O calculo usa custom_price e custom_delivery_time retornados pelo provedor.
 
+### Como comprar a etiqueta e postar nos Correios
+
+A loja consulta o Melhor Envio e salva o frete escolhido no pedido. O cliente
+paga os produtos e o frete no mesmo Pix para a loja. Você cria e paga a etiqueta
+separadamente no painel do Melhor Envio. Ela aparece em **Meus Envios** depois que
+você cria o envio por lá.
+
+1. **Confira o pedido no admin.** Confirme o recebimento do Pix e abra os
+   detalhes do pedido para consultar o endereço, a entrega escolhida (PAC ou
+   SEDEX) e o valor do frete cobrado do cliente.
+2. **Embale e meça o pacote.** Use o peso total da caixa pronta e meça a altura,
+   a largura e o comprimento por fora. Para pedidos com vários itens, confira
+   as medidas da caixa final com todos os produtos dentro.
+3. **Compre a etiqueta.** Na **Calculadora de Fretes** do Melhor Envio, informe
+   os CEPs de origem e destino, o peso, as medidas e o valor dos produtos para
+   o seguro. Selecione o serviço escolhido no pedido, confira o endereço e o
+   preço e pague a etiqueta. [Como gerar um envio](https://centraldeajuda.melhorenvio.com.br/hc/pt-br/articles/31220440109844-Qual-o-passo-a-passo-para-gerar-um-envio)
+4. **Imprima e cole.** Assim que o pagamento for confirmado, abra **Meus Envios →
+   Envios Liberados**. Imprima a etiqueta e cole em uma face plana da caixa.
+   Deixe o código de barras visível, sem fita por cima dele. [Como imprimir a etiqueta](https://centraldeajuda.melhorenvio.com.br/hc/pt-br/articles/31220440053652-Como-imprimir-uma-etiqueta-de-frete)
+5. **Poste e registre o envio.** Leve a caixa etiquetada e o documento fiscal
+   aplicável à agência. Guarde o comprovante de postagem. No admin, salve o
+   código de rastreio antes de clicar em **Marcar como enviado**. [Orientações dos Correios](https://www.correios.com.br/enviar/encomendas/nacional)
+
+O preço de balcão dos Correios pode ser diferente do preço do Melhor Envio.
+Com a etiqueta já paga, a agência recebe o pacote sem cobrar o frete novamente.
+Os Correios conferem o peso e as medidas na postagem. Se essa conferência levar
+a uma faixa de preço maior, a diferença aparece no painel do Melhor Envio.
+[Postagem e conferência de medidas](https://centraldeajuda.melhorenvio.com.br/hc/pt-br/articles/31220425804052-Como-realizar-a-postagem-pelos-Correios)
+
 ### Rastreio no admin apos a cotacao
 
 Em Pedidos > Ver detalhes > Rastreio do envio, a transportadora vem preenchida
@@ -1434,8 +1464,7 @@ junto ao formulario. Pedidos antigos sem cotacao continuam com preenchimento man
 
 Apos postar, informe o codigo, salve o rastreio e marque como enviado.
 Alteracoes ainda nao salvas bloqueiam o botao de envio. A transportadora pode
-ser corrigida, preservando o frete original cobrado do cliente. A integracao
-atual apenas calcula frete: a etiqueta e a postagem continuam fora do sistema.
+ser corrigida, preservando o frete original cobrado do cliente.
 
 Teste manual: abra um pedido pago com frete, confira o preenchimento, salve
 um rastreio de teste e reabra. Altere o codigo sem salvar e confira que o envio

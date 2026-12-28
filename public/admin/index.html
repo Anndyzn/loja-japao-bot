@@ -145,6 +145,10 @@
                             Nome
                             <input id="produto-nome-filtro" type="search" placeholder="Buscar produto">
                         </label>
+                        <label>
+                            Marca
+                            <input id="produto-marca-filtro" type="search" maxlength="120" placeholder="Buscar por marca">
+                        </label>
 
                         <label>
                             Loja
@@ -179,6 +183,11 @@
 
                     <p class="lista-resumo">Produtos sem peso ou medidas impedem o cálculo do frete no checkout. Complete o cadastro antes de divulgar.</p>
                     <p id="produto-lista-resumo" class="lista-resumo"></p>
+                    <nav id="produto-paginacao" class="pagination-bar hidden" aria-label="Páginas de produtos">
+                        <button id="produto-pagina-anterior" type="button" disabled>Anterior</button>
+                        <span id="produto-pagina-info" role="status"></span>
+                        <button id="produto-pagina-proxima" type="button" disabled>Próxima</button>
+                    </nav>
 
                     <p class="table-scroll-hint">Deslize a tabela para os lados para ver todas as colunas.</p>
                     <div class="table-shell" tabindex="0" role="region" aria-label="Tabela com rolagem horizontal">
@@ -188,7 +197,7 @@
                                     <th>ID</th>
                                     <th>Foto</th>
                                     <th>Produto</th>
-                                    <th>Preco</th>
+                                    <th>Preço de venda</th>
                                     <th>Estoque</th>
                                     <th>Loja</th>
                                     <th>Envio</th>
@@ -327,6 +336,7 @@
                                         <option value="pendente">Pendente</option>
                                         <option value="pago">Pago</option>
                                         <option value="enviado">Enviado</option>
+                                        <option value="entregue">Entregue</option>
                                         <option value="cancelado">Cancelado</option>
                                     </select>
                                 </label>

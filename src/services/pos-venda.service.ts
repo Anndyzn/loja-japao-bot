@@ -15,6 +15,29 @@ function textoOpcional(valor: unknown, limite = 500) {
     return valor.trim() || null;
 }
 
+export async function confirmarRecebimento(pedidoId: number, clienteId: number) {
+    return prisma.$transaction(async tx => {
+        await bloquearPedido(tx, pedidoId);
+        const pedido = await tx.pedido.findUnique({
+            where: { id: pedidoId }, select: { clienteId: true, status: true }
+        });
+        if (!pedido || pedido.clienteId !== clienteId) throw new ErroPosVenda("Pedido não encontrado.", 404);
+        if (pedido.status === "entregue") return { status: pedido.status };
+        if (pedido.status !== "enviado") throw new ErroPosVenda("O pedido precisa estar enviado.", 409);
+        if (await tx.pagamento.findFirst({ where: { pedidoId, status: "reembolsado" }, select: { id: true } }))
+            throw new ErroPosVenda("Este pagamento já foi reembolsado.", 409);
+
+        return tx.pedido.update({
+            where: { id: pedidoId },
+            data: {
+                status: "entregue",
+                historico: { create: { status: "entregue", descricao: "Recebimento confirmado pelo cliente." } }
+            },
+            select: { status: true }
+        });
+    });
+}
+
 export async function solicitarPosVenda(pedidoId: number, clienteId: number, tipo: unknown, descricao: unknown) {
     if (typeof tipo !== "string" || !tipos.has(tipo)) throw new ErroPosVenda("Selecione cancelamento, devolucao ou problema com o produto.");
     const texto = textoOpcional(descricao);
@@ -29,7 +52,10 @@ export async function solicitarPosVenda(pedidoId: number, clienteId: number, tip
             if (aberta.tipo === tipo && aberta.descricao === texto) return { solicitacao: aberta, criadoAgora: false };
             throw new ErroPosVenda("Ja existe uma solicitacao em atendimento para este pedido.", 409);
         }
-        if (tipo === "devolucao" && pedido.status !== "enviado") {
+        if (tipo === "cancelamento" && pedido.status === "entregue") {
+            throw new ErroPosVenda("Para um pedido já entregue, solicite a devolução.", 409);
+        }
+        if (tipo === "devolucao" && pedido.status !== "enviado" && pedido.status !== "entregue") {
             throw new ErroPosVenda("Para desistir antes do envio, solicite o cancelamento.", 409);
         }
         if (tipo === "devolucao" && await tx.pagamento.findFirst({
@@ -54,6 +80,57 @@ export async function listarPosVenda(pedidoId: number) {
     return solicitacoes.map(({ emailRecebimento, ...solicitacao }) => ({
         ...solicitacao, emailRecebimento: emailRecebimento ? resumirEmailPedido(emailRecebimento) : null
     }));
+}
+
+// A conferência física é independente do encerramento do atendimento.
+export async function conferirEstoqueDevolucao(pedidoId: number, itemId: number, quantidade: unknown) {
+    if (typeof quantidade !== "number" || !Number.isSafeInteger(quantidade) || quantidade < 0)
+        throw new ErroPosVenda("Informe uma quantidade inteira a partir de zero.");
+
+    return prisma.$transaction(async tx => {
+        await bloquearPedido(tx, pedidoId);
+        const item = await tx.itemPedido.findFirst({
+            where: { id: itemId, pedidoId },
+            select: { quantidade: true, produtoId: true, quantidadeReposta: true, estoqueConferidoEm: true }
+        });
+        if (!item) throw new ErroPosVenda("Item não encontrado neste pedido.", 404);
+        if (quantidade > item.quantidade) throw new ErroPosVenda("A quantidade supera o total comprado.");
+        if (item.quantidadeReposta !== null) {
+            if (item.quantidadeReposta !== quantidade)
+                throw new ErroPosVenda("Item já conferido. Atualize os detalhes do pedido.", 409);
+            return { quantidadeReposta: quantidade, estoqueConferidoEm: item.estoqueConferidoEm };
+        }
+        const elegivel = await tx.pedido.findFirst({
+            where: {
+                id: pedidoId, tipoEnvio: "nacional", status: { in: ["enviado", "entregue"] },
+                solicitacoesPosVenda: { some: { tipo: "devolucao" } },
+                pagamentos: { some: { ...filtroPixManualReembolsado, mercadoPagoId: null } }
+            },
+            select: { id: true }
+        });
+        if (!elegivel) throw new ErroPosVenda("Confira a devolução e o reembolso do Pix antes de repor o estoque.", 409);
+        if (quantidade > 0) {
+            await tx.produto.update({
+                where: { id: item.produtoId }, data: { estoque: { increment: quantidade } }
+            });
+        }
+        return tx.itemPedido.update({
+            where: { id: itemId },
+            data: { quantidadeReposta: quantidade, estoqueConferidoEm: new Date() },
+            select: { quantidadeReposta: true, estoqueConferidoEm: true }
+        });
+    });
+}
+
+export async function orientarPosVenda(pedidoId: number, solicitacaoId: number, valor: unknown) {
+    const orientacao = textoOpcional(valor);
+    if (!orientacao) throw new ErroPosVenda("Escreva uma orientação para o cliente.");
+    const resultado = await prisma.solicitacaoPosVenda.updateMany({
+        where: { id: solicitacaoId, pedidoId, status: "em_atendimento" },
+        data: { orientacao }
+    });
+    if (!resultado.count) throw new ErroPosVenda("Confira se a solicitação está em atendimento.", 409);
+    return { orientacao };
 }
 
 export async function atualizarPosVenda(pedidoId: number, solicitacaoId: number, status: unknown, resolucao: unknown) {

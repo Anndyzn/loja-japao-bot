@@ -508,7 +508,16 @@ export async function obterPedidoPorId(id: number) {
         return undefined;
     }
 
-    return formatarPedido(pedido);
+    const resposta = formatarPedido(pedido);
+    return {
+        ...resposta,
+        itens: resposta.itens.map((item, i) => ({
+            ...item,
+            itemId: pedido.itens[i]!.id,
+            quantidadeReposta: pedido.itens[i]!.quantidadeReposta,
+            estoqueConferidoEm: pedido.itens[i]!.estoqueConferidoEm
+        }))
+    };
 }
 
 export async function obterPedidosPorClienteId(clienteId: number) {
@@ -856,6 +865,9 @@ export async function atualizarStatusPedidoPorId(
             };
         }
 
+        if (status === "entregue" || pedido.status === "entregue") {
+            return { mensagemErro: "A entrega só pode ser confirmada pelo cliente e não pode ser desfeita." };
+        }
         if (status === "pago") {
             return { mensagemErro: "Use a confirmacao de recebimento do Pix para registrar o pagamento" };
         }

@@ -770,6 +770,11 @@ tr:last-child td {
     border-radius: 8px;
 }
 
+.reposicao-item { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; }
+.reposicao-item label { display: grid; gap: 6px; }
+.reposicao-item button[type="submit"] { background: var(--text, #25211f); color: white; }
+.reposicao-item + p:empty { display: none; }
+
 .pedido-pos-venda-item textarea { width: 100%; min-height: 80px; }
 
 .actions {
@@ -900,6 +905,7 @@ tr:last-child td {
 }
 
 .status-pago,
+.status-entregue,
 .status-enviado,
 .status-aprovada,
 .status-aprovado,
@@ -1727,7 +1733,7 @@ th { white-space: nowrap; }
 .produtos-table { table-layout: fixed; min-width: 1080px; }
 .produtos-table th:nth-child(1) { width: 50px; }
 .produtos-table th:nth-child(2) { width: 78px; }
-.produtos-table th:nth-child(4) { width: 104px; }
+.produtos-table th:nth-child(4) { width: 132px; }
 .produtos-table th:nth-child(5) { width: 94px; }
 .produtos-table th:nth-child(6) { width: 104px; }
 .produtos-table th:nth-child(7) { width: 150px; }
@@ -1811,7 +1817,7 @@ th { white-space: nowrap; }
 .pedido-proxima-acao > * { max-width: 100%; overflow-wrap: normal; }
 .pedido-proxima-acao small { margin: 0; }
 .pedido-proxima-acao > .status-badge { white-space: nowrap; }
-.produto-categoria-legenda { display: block; margin-top: 5px; color: var(--muted); font-size: .82rem; font-weight: 400; }
+.produto-legenda { display: block; margin-top: 5px; color: var(--muted); font-size: .82rem; font-weight: 400; }
 #clientes-view .table-scroll-hint { display: block; }
 .small-button.danger-button { color: #fff; }
 .pedidos-table .col-id { width: 52px; }

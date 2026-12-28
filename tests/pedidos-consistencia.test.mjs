@@ -15,7 +15,7 @@ const uploadsTeste = await mkdtemp(join(tmpdir(), 'loja-galeria-teste-'));
 process.env.UPLOADS_DIR = uploadsTeste;
 const {prisma}=await import('../src/lib/prisma.ts');
 const {criarPedido:criarPedidoReal,atualizarStatusPedidoPorId:status,atualizarRastreioPedidoPorId:rastreio,obterPedidoPorId}=await import('../src/services/pedidos.service.ts');
-const {solicitarPosVenda,atualizarPosVenda}=await import('../src/services/pos-venda.service.ts');
+const {conferirEstoqueDevolucao,orientarPosVenda,confirmarRecebimento,solicitarPosVenda,atualizarPosVenda}=await import('../src/services/pos-venda.service.ts');
 const {obterAcompanhamentoPedido}=await import('../src/services/acompanhamento.service.ts');
 const {obterResumoDashboard}=await import('../src/services/dashboard.service.ts');
 const {processarEmailsPedido}=await import('../src/services/email-pedido.service.ts');
@@ -159,6 +159,29 @@ test('solicitacao de cancelamento registra atendimento sem alterar pagamento, pe
     assert.equal(await estoque(p),antes);
 });
 
+test('orientação é editável só durante o atendimento e não substitui a solução final', async () => {
+    const {id} = await fixture();
+    const {solicitacao} = await solicitarPosVenda(id, cliente.id, 'problema', 'Dúvida');
+    const publicar = texto => orientarPosVenda(id, solicitacao.id, texto);
+    const consultar = async () => (await obterAcompanhamentoPedido(id, cliente.id)).acompanhamento.solicitacoesPosVenda[0];
+    await assert.rejects(publicar('Aguarde'), {status:409});
+    await atualizarPosVenda(id, solicitacao.id, 'em_atendimento', null);
+    await assert.rejects(publicar('  '), {status:400});
+    await assert.rejects(publicar('a'.repeat(501)), {status:400});
+    await assert.rejects(orientarPosVenda(id + 1, solicitacao.id, 'Outro pedido'), {status:409});
+    await publicar('Aguarde');
+    await publicar(' Vamos conferir a entrega. ');
+    const aberta = await consultar();
+    assert.equal(aberta.orientacao, 'Vamos conferir a entrega.');
+    assert.equal(aberta.status, 'em_atendimento');
+    assert.equal(aberta.resolucao, null);
+    await atualizarPosVenda(id, solicitacao.id, 'encerrada', 'Entrega conferida.');
+    await assert.rejects(publicar('Outra mensagem'), {status:409});
+    const final = await consultar();
+    assert.equal(final.orientacao, null);
+    assert.equal(final.resolucao, 'Entrega conferida.');
+});
+
 test('duas confirmacoes simultaneas registram um unico Pix e historico',async()=>{
     const {p,id}=await fixture();const resultados=await Promise.all([pagar(id,'pix'),pagar(id,'pix')]);
     assert.equal(resultados.filter(r=>r.pagamento).length,1);assert.equal(resultados.filter(r=>r.mensagemErro).length,1);
@@ -234,6 +257,58 @@ test('solicitação de problema continua atendida sem bloquear a postagem', asyn
     assert.equal(enviado.pedido.status, 'enviado');
     assert.equal(enviado.pedido.posVendaPendente, true);
 });
+test('somente o cliente confirma o recebimento uma vez e ainda pode solicitar devolução', async () => {
+    const {p, id} = await fixture();
+    const {pagamento} = await pagar(id, 'pix');
+    await assert.rejects(confirmarRecebimento(id, cliente.id), {status: 409});
+    await rastreio(id, 'Correios', 'TESTE789');
+    await status(id, 'enviado');
+    await assert.rejects(confirmarRecebimento(id, cliente.id + 1), {status: 404});
+    assert.ok((await status(id, 'entregue')).mensagemErro);
+    await Promise.all([confirmarRecebimento(id, cliente.id), confirmarRecebimento(id, cliente.id)]);
+    const pedido = await estado(id);
+    assert.equal(pedido.status, 'entregue');
+    assert.equal(pedido.historico.filter(h => h.status === 'entregue').length, 1);
+    assert.ok((await status(id, 'cancelado')).mensagemErro);
+    await assert.rejects(solicitarPosVenda(id, cliente.id, 'cancelamento', null), {status: 409});
+    await solicitarPosVenda(id, cliente.id, 'devolucao', null);
+    await registrarDevolucaoPix(id, {
+        pixEndToEndId: pagamento.pixEndToEndId, pixDevolucaoId: 'D' + idPixTeste().slice(1),
+        valor: pagamento.valor.toFixed(2)
+    });
+    assert.equal((await estado(id)).pagamentos[0].status, 'reembolsado');
+    assert.equal(await estoque(p), 4);
+});
+
+test('devolução nacional permite repor parte ou nada por item uma única vez, mesmo após encerrar', async () => {
+    const a = await produto(), b = await produto();
+    const {pedido} = await criarPedido(cliente.id, [{produtoId:a.id, quantidade:2}, {produtoId:b.id, quantidade:1}]);
+    const id = pedido.id;
+    const {pagamento} = await pagar(id, 'pix');
+    await rastreio(id, 'Correios', 'TESTE123');
+    await status(id, 'enviado');
+    await confirmarRecebimento(id, cliente.id);
+    const {solicitacao} = await solicitarPosVenda(id, cliente.id, 'devolucao', null);
+    const itens = (await obterPedidoPorId(id)).itens;
+    const repor = (produto, qtd) => conferirEstoqueDevolucao(id, itens.find(i => i.produtoId === produto.id).itemId, qtd);
+    await assert.rejects(repor(a, 1), {status:409});
+    await registrarDevolucaoPix(id, {pixEndToEndId:pagamento.pixEndToEndId,
+        pixDevolucaoId:'D'+idPixTeste().slice(1), valor:pagamento.valor.toFixed(2)});
+    await atualizarPosVenda(id, solicitacao.id, 'encerrada', 'Devolução concluída.');
+    await assert.rejects(conferirEstoqueDevolucao(id+1, itens[0].itemId, 1), {status:404});
+    for (const qtd of [-1, 1.5, 3, '1', null]) await assert.rejects(repor(a, qtd), {status:400});
+    assert.equal(await estoque(a), 3);
+    await Promise.all([repor(a, 1), repor(a, 1), repor(b, 0)]);
+    await assert.rejects(repor(a, 2), {status:409});
+    await assert.rejects(repor(b, 1), {status:409});
+    assert.equal(await estoque(a), 4);
+    assert.equal(await estoque(b), 4);
+    const atualizado = await obterPedidoPorId(id);
+    assert.ok(atualizado.itens.every(i => i.estoqueConferidoEm));
+    assert.equal(atualizado.status, 'entregue');
+    assert.equal((await estado(id)).pagamentos[0].status, 'reembolsado');
+});
+
 test('envio concorrente com cancelamento termina em apenas uma das etapas',async()=>{
     const {p,id}=await fixture();await pagar(id,'pix');await rastreio(id,'Correios','BR456');
     await Promise.all([status(id,'enviado'),status(id,'cancelado')]);
@@ -433,6 +508,31 @@ test('contas de clientes e checkout autenticado via HTTP', async t => {
         const login=await post('/auth/login',credencialAdmin);
         assert.equal(login.status,200);
         tokenAdmin=login.body.token;
+
+        await t.test('admin zera falhas após sucesso e compartilha o bloqueio entre painel e API', async sub => {
+            const credencial = {email:'limite-admin@example.com', senha:'Senha inicial painel teste'};
+            await criarAdminTeste(credencial.email, credencial.senha);
+            const headers = {'X-Loja-Admin':'1', Origin:base, 'X-Forwarded-For':'198.51.100.93'};
+            const entrar = senha => post('/auth/sessao', {...credencial, senha}, undefined, {headers});
+            for (let ciclo = 0; ciclo < 2; ciclo++) {
+                for (let i = 1; i < env.ADMIN_LOGIN_MAX_TENTATIVAS; i++) {
+                    assert.equal((await entrar('incorreta')).status, 401);
+                }
+                if (!ciclo) assert.equal((await entrar(credencial.senha)).status, 200);
+            }
+            const bloqueio = await entrar('incorreta');
+            assert.equal(bloqueio.status, 429);
+            assert.ok(Number(bloqueio.headers.get('retry-after')) > 0);
+            const api = await post('/auth/login', {...credencial, email:credencial.email.toUpperCase()}, undefined, {headers});
+            assert.equal(api.status, 429);
+            assert.equal(api.body.tentarNovamenteEm, bloqueio.body.tentarNovamenteEm);
+            const fim = Date.parse(bloqueio.body.tentarNovamenteEm);
+            let agora = fim - 1;
+            sub.mock.method(Date, 'now', () => agora);
+            assert.equal((await entrar(credencial.senha)).status, 429);
+            agora = fim;
+            assert.equal((await entrar(credencial.senha)).status, 200);
+        });
 
         await t.test('painel guarda a sessão em cookie e encerra o acesso no servidor',async()=>{
             const credencial={email:'admin-painel@example.com',senha:'Senha inicial painel teste'};
@@ -797,6 +897,19 @@ test('contas de clientes e checkout autenticado via HTTP', async t => {
             assert.equal(alterado.body.estoque, 4);
             assert.equal(alterado.body.preco, 29.9);
             assert.equal((await editar({ precoCusto: null })).body.precoCusto, null);
+
+            const outro = await post('/produtos', { ...dadosProduto, marca: 'Marca Nova', categoria: 'maquiagem' }, undefined, { admin: true });
+            assert.equal(outro.status, 201);
+            const listaMarca = lista + '&marca=%20nOvA%20';
+            const segundaPagina = await request(listaMarca + '&limite=1&pagina=2', { admin: true });
+            assert.equal(segundaPagina.status, 200);
+            assert.equal(segundaPagina.body.total, 2);
+            assert.equal(segundaPagina.body.totalPaginas, 2);
+            assert.deepEqual(segundaPagina.body.dados.map(p => p.id), [outro.body.id]);
+            const buscaComCategoria = await request(listaMarca + '&categoria=skincare', { admin: true });
+            assert.deepEqual(buscaComCategoria.body.dados.map(p => p.id), [novo.body.id]);
+            assert.equal((await request(listaMarca + '&marca=outra')).status, 400);
+            assert.equal((await request(lista + '&marca=' + 'x'.repeat(121))).status, 400);
         });
 
         await t.test('galeria preserva a capa existente e troca ou remove cada foto separadamente', async () => {

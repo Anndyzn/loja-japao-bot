@@ -32,7 +32,7 @@ export function montarListagemPedidos(
         });
     }
     const resumo = {
-        valorTotal: 0, pendentes: 0, pagos: 0, enviados: 0, cancelados: 0,
+        valorTotal: 0, pendentes: 0, pagos: 0, enviados: 0, entregues: 0, cancelados: 0,
         acoes: { pix: 0, rastreio: 0, envio: 0, pos_venda: 0 }
     };
     for (const pedido of encontrados) {
@@ -40,6 +40,7 @@ export function montarListagemPedidos(
         if (pedido.status === "pendente") resumo.pendentes++;
         if (pedido.status === "pago") resumo.pagos++;
         if (pedido.status === "enviado") resumo.enviados++;
+        if (pedido.status === "entregue") resumo.entregues++;
         if (pedido.status === "cancelado") resumo.cancelados++;
         const tipo = obterAcaoPedido(pedido);
         if (tipo) resumo.acoes[tipo]++;

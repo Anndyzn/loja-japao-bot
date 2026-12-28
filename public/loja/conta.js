@@ -43,14 +43,14 @@ async function listarPedidos() {
         const cabecalho = document.createElement("div"); cabecalho.className = "account-order-heading";
         const titulo = document.createElement("h3"); titulo.textContent = "Pedido #" + pedido.id;
         const status = document.createElement("span"); status.className = "order-status";
-        const estados = {pendente:"Aguardando pagamento", pago:"Em preparação", enviado:"Enviado", cancelado:"Cancelado"};
+        const estados = {pendente:"Aguardando pagamento", pago:"Em preparação", enviado:"Enviado", entregue:"Entregue", cancelado:"Cancelado"};
         status.dataset.status = Object.hasOwn(estados, pedido.status) ? pedido.status : "outro";
         status.textContent = pedido.pixDevolvido ? "Pix devolvido" :
             pedido.cancelamentoEmAnalise ? "Cancelamento em análise" : estados[pedido.status] || "Em acompanhamento";
         cabecalho.append(titulo, status);
         const rodape = document.createElement("div"); rodape.className = "account-order-footer";
         const valor = document.createElement("div");
-        const rotulo = document.createElement("span"); rotulo.textContent = "Total do pedido";
+        const rotulo = document.createElement("span"); rotulo.textContent = pedido.pixDevolvido ? "Valor devolvido" : "Total do pedido";
         const total = document.createElement("strong"); total.textContent = Number(pedido.total).toLocaleString("pt-BR", {style:"currency",currency:"BRL"});
         valor.append(rotulo, total);
         const oferecePagamento = pedido.status === "pendente" && !pedido.cancelamentoEmAnalise;

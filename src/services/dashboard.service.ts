@@ -28,6 +28,7 @@ export async function obterResumoDashboard() {
         pedidosPendentes,
         pedidosPagos,
         pedidosEnviados,
+        pedidosEntregues,
         pedidosAguardandoPagamento,
         pedidosAguardandoRastreio,
         pedidosProntosParaEnvio,
@@ -67,6 +68,7 @@ export async function obterResumoDashboard() {
                 status: "enviado"
             }
         }),
+        prisma.pedido.count({ where: { status: "entregue" } }),
         prisma.pedido.count({ where: precisaPagamento }),
         prisma.pedido.count({ where: precisaRastreio }),
         prisma.pedido.count({ where: precisaEnvio }),
@@ -78,7 +80,7 @@ export async function obterResumoDashboard() {
             },
             where: {
                 status: {
-                    in: ["pago", "enviado"]
+                    in: ["pago", "enviado", "entregue"]
                 },
                 pagamentos: { none: filtroPixManualReembolsado }
             }
@@ -157,6 +159,7 @@ export async function obterResumoDashboard() {
             pendentes: pedidosPendentes,
             pagos: pedidosPagos,
             enviados: pedidosEnviados,
+            entregues: pedidosEntregues,
             acoes: {
                 total: pedidosComAcaoTotal,
                 pix: pedidosAguardandoPagamento,

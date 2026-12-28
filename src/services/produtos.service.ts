@@ -7,6 +7,7 @@ import { obterMedidasEnvioPendentes } from "../utils/medidas-produto.js";
 type FiltrosProdutos = {
     categoria?: string | null | undefined;
     nome?: string | undefined;
+    marca?: string | undefined;
     estoqueBaixo?: boolean | undefined;
     medidasIncompletas?: boolean | undefined;
     publicadoNaLoja?: boolean | undefined;
@@ -110,6 +111,9 @@ export async function obterProdutosFiltrados(filtros: FiltrosProdutos, incluirCu
             return produto.nome.toLowerCase().includes(filtros.nome!.toLowerCase());
         });
     }
+
+    const marca = filtros.marca?.toLowerCase();
+    if (marca) produtosFiltrados = produtosFiltrados.filter(produto => produto.marca?.toLowerCase().includes(marca));
 
     if (filtros.estoqueBaixo === true) {
         produtosFiltrados = produtosFiltrados.filter((produto) => produto.estoque <= 5);

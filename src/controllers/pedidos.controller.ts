@@ -69,7 +69,7 @@ async function responderListagemPedidos(req: Request, res: Response, clienteId?:
     }
 
     if (status === undefined && ciclo === "finalizados") {
-        pedidosFiltrados = pedidosFiltrados.filter((pedido) => ["enviado", "cancelado"].includes(pedido.status));
+        pedidosFiltrados = pedidosFiltrados.filter((pedido) => ["enviado", "entregue", "cancelado"].includes(pedido.status));
     }
 
     return res.json(montarListagemPedidos(

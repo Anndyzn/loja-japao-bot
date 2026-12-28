@@ -130,7 +130,7 @@ export async function reembolsarPedidoTesteMp(pedidoId: number, solicitacaoId: n
 
 async function concluirReembolsoTotalMp(tx: Prisma.TransactionClient, pedidoId: number, order: import("./mercado-pago-api.js").OrderMp,
     reembolso: { pedidoId: number; solicitacaoId: number; confirmadoEm: Date | null },
-    pedido: { status: "pendente" | "pago" | "enviado" | "cancelado"; tipoEnvio: "nacional" | "internacional_direto"; total: Prisma.Decimal }, pagamentoId: string) {
+    pedido: { status: "pendente" | "pago" | "enviado" | "entregue" | "cancelado"; tipoEnvio: "nacional" | "internacional_direto"; total: Prisma.Decimal }, pagamentoId: string) {
     if (reembolso.confirmadoEm) return;
     if (pedido.status !== "pago") throw new ErroMercadoPago("Reembolso confirmado, mas o pedido precisa de revisao manual.", 409);
     if (!reembolsoTotalConfirmado(order, pedido.total, pagamentoId))
@@ -316,12 +316,12 @@ export async function consultarPagamentoMp(pedidoId: number, clienteId?: number)
                 await tx.pedido.update({ where: { id: pedidoId }, data: { status: "pago" } });
                 await historico(tx, pedidoId, "pago", "Pagamento de TESTE confirmado pela API do Mercado Pago via " + avaliacao.metodo + ". Nao enviar mercadoria real.");
             }
-            return { mensagem: "Pagamento de teste confirmado.", status: pedido.status === "enviado" ? "enviado" : "pago" };
+            return { mensagem: "Pagamento de teste confirmado.", status: (pedido.status === "enviado" || pedido.status === "entregue") ? pedido.status : "pago" };
         }
         return { mensagem: order.status === "failed" ? "Pagamento recusado. Nenhum pagamento foi confirmado." :
             order.status === "canceled" ? "Cobranca cancelada ou expirada." : "Pagamento ainda nao confirmado pelo Mercado Pago.", status: pedido.status };
     }, { timeout: 15000, maxWait: 3000 });
 }
-async function historico(tx: Prisma.TransactionClient, pedidoId: number, status: "pendente" | "pago" | "enviado" | "cancelado", descricao: string) {
+async function historico(tx: Prisma.TransactionClient, pedidoId: number, status: "pendente" | "pago" | "enviado" | "entregue" | "cancelado", descricao: string) {
     await tx.historicoPedido.create({ data: { pedidoId, status, descricao } });
 }

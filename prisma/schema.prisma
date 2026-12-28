@@ -11,6 +11,7 @@ enum StatusPedido {
   pendente
   pago
   enviado
+  entregue
   cancelado
 }
 
@@ -150,6 +151,7 @@ model SolicitacaoPosVenda {
   tipo String @db.VarChar(30)
   descricao String? @db.VarChar(500)
   status String @default("aberta") @db.VarChar(20)
+  orientacao String? @db.VarChar(500)
   resolucao String? @db.VarChar(500)
   criadoEm DateTime @default(now())
   atualizadoEm DateTime @updatedAt
@@ -159,6 +161,8 @@ model SolicitacaoPosVenda {
 }
 
 model ItemPedido {
+  quantidadeReposta Int?
+  estoqueConferidoEm DateTime?
   id            Int     @id @default(autoincrement())
   pedidoId      Int
   pedido        Pedido  @relation(fields: [pedidoId], references: [id])
