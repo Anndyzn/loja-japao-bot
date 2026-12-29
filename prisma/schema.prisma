@@ -102,6 +102,7 @@ model Pedido {
   pagamentos   Pagamento[]
   solicitacoes SolicitacaoProduto[]
   historico    HistoricoPedido[]
+  emailsEtapa  EmailPedido[]
   solicitacoesPosVenda SolicitacaoPosVenda[]
   total        Decimal      @db.Decimal(10, 2)
   subtotalProdutos Decimal @default(0) @db.Decimal(10, 2)
@@ -195,9 +196,14 @@ enum EstadoEmailPedido {
   enviado
   falhou
   sem_destinatario
+  superado
 }
 
 model EmailPedido {
+  pedidoId Int?
+  pedido Pedido? @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+  etapa StatusPedido?
+  @@unique([pedidoId, etapa])
   id Int @id @default(autoincrement())
   solicitacaoId Int? @unique
   solicitacao SolicitacaoPosVenda? @relation(fields: [solicitacaoId], references: [id], onDelete: Cascade)

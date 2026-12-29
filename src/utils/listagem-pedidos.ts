@@ -8,7 +8,7 @@ export function obterAcaoPedido(pedido: PedidoResposta): AcaoPedido | undefined 
     if (pedido.status === "pendente") return "pix";
     if (pedido.status !== "pago") return undefined;
     if (pedido.pagamentoMercadoPagoIniciado) return undefined;
-    return pedido.transportadora && pedido.codigoRastreio ? "envio" : "rastreio";
+    return pedido.freteAmbiente === "local" || (pedido.transportadora && pedido.codigoRastreio) ? "envio" : "rastreio";
 }
 
 export function montarListagemPedidos(

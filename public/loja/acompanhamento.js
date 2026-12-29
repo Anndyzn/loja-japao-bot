@@ -215,7 +215,9 @@ function criarProximaOrientacao(pedido, cancelamentoEmAberto, devolucaoEmAberto)
         titulo.textContent = "Pedido entregue";
         descricao.textContent = "Para solicitar uma devolução ou relatar um problema, abra o atendimento abaixo.";
     } else if (pedido.status === "pago") {
-        descricao.textContent = "O rastreio aparecerá aqui após a postagem.";
+        descricao.textContent = pedido.freteServicoId === "retirada" ? "Combine o horário da retirada pelo WhatsApp."
+            : pedido.freteAmbiente === "local" ? "Avisaremos quando o pedido sair para entrega."
+            : "O rastreio aparecerá aqui após a postagem.";
     } else if (pedido.mercadoPago?.revisao) {
         descricao.textContent = "O pagamento esta em revisao. Fale com a loja antes de tentar pagar novamente.";
     } else if (pedido.mercadoPago?.iniciada && !pedido.mercadoPago?.disponivel) {
@@ -229,6 +231,20 @@ function criarProximaOrientacao(pedido, cancelamentoEmAberto, devolucaoEmAberto)
     }
     quadro.append(titulo, descricao);
     return quadro;
+}
+
+function adicionarContatoEntrega(quadro, pedido) {
+    if (pedido.freteAmbiente === "local" && ["pendente", "pago", "enviado"].includes(pedido.status) && /^[1-9]\d{9,10}$/.test(pedido.whatsappLoja)) {
+        const link = document.createElement("a");
+        link.className = "contato-entrega";
+        const modalidade = pedido.freteServicoId === "retirada" ? "retirada" : "entrega";
+        link.textContent = "Combinar " + modalidade + " pelo WhatsApp";
+        link.href = "https://wa.me/55" + pedido.whatsappLoja + "?text=" +
+            encodeURIComponent("Olá! Quero combinar a " + modalidade + " do pedido #" + pedido.pedidoId + ".");
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        quadro.append(link);
+    }
 }
 
 function criarAtendimentoPedido(pedido, solicitacoes, historico = false) {
@@ -446,7 +462,10 @@ function renderizarPedido(pedido) {
         const codigo = document.createElement("p");
         codigo.className = "tracking-code";
         const orientacao = document.createElement("p");
-        if (pedido.rastreio?.codigo) {
+        if (pedido.freteAmbiente === "local") {
+            tituloEnvio.textContent = pedido.freteServico;
+            envio.append(tituloEnvio);
+        } else if (pedido.rastreio?.codigo) {
             transportadora.textContent = pedido.rastreio.transportadora;
             codigo.textContent = pedido.rastreio.codigo;
             orientacao.textContent = "Use este código no site da transportadora para consultar a entrega.";
@@ -512,10 +531,11 @@ function renderizarPedido(pedido) {
         if (!pedidoCancelado) {
             const status = document.createElement("section");
             status.className = "tracking-steps";
-            status.append(...etapas.map((etapa, indice) => criarEtapa(etapa, indice, indiceAtual)));
+            status.append(...etapas.map((etapa, indice) => criarEtapa(etapa.status === "enviado" && pedido.freteServicoId === "retirada" ? { ...etapa, titulo: "Pronto" } : etapa, indice, indiceAtual)));
             trackingResult.append(status);
         }
         trackingResult.append(painelProximo ?? criarProximaOrientacao(pedido, cancelamentoEmAberto, devolucaoEmAberto));
+        if (!cancelamentoEmAberto && !devolucaoEmAberto && !pagamentoReembolsado) adicionarContatoEntrega(trackingResult, pedido);
     }
     if (abertas.length) trackingResult.append(criarAtendimentoPedido(pedido, abertas));
     trackingResult.append(detalhesRecolhiveis);

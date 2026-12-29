@@ -1353,6 +1353,22 @@ ativo e usuario com permissao de criar bancos. Cria um banco de nome aleatorio,
 aplica as migrations existentes, testa operacoes simultaneas e rollback, e
 remove exclusivamente esse banco ao terminar. Nao utiliza dados da loja.
 
+## Entrega local e retirada
+
+Configure `FRETE_MODO=local` e `LOJA_WHATSAPP` com DDD e sem +55 no ambiente desejado.
+A loja usa o CEP de origem configurado em `FRETE_CEP_ORIGEM`. Para fixar o ponto exato sem consultar o CEP da loja,
+preencha `FRETE_ORIGEM_COORDENADAS` com latitude e longitude separadas por vírgula, usando ponto decimal.
+A BrasilAPI fornece a localização aproximada do CEP de destino. O cálculo usa distância em linha reta, sem arredondar antes de definir a taxa.
+
+- Até 2 km, R$ 10. Acima de 2 até 5 km, R$ 20. Acima de 5 até 10 km, R$ 30.
+- Acima de 10 km ou sem localização, o cliente consulta a loja pelo WhatsApp antes de fechar a entrega.
+  Após combinar o valor, o admin pode criar um pedido com frete manual. O link não cria pedido nem reserva estoque.
+- A retirada gratuita fica disponível para qualquer CEP válido. O checkout mantém o formulário de endereço.
+  O cliente combina o horário pelo WhatsApp. Depois do pagamento, o admin marca o pedido pronto para retirada
+  ou a saída para entrega. Essas modalidades usam a etapa interna de envio sem código de rastreio.
+- O modo local dispensa peso e dimensões. Para voltar às cotações de transportadora, configure
+  `FRETE_MODO=melhor_envio`, confira as credenciais e preencha as medidas dos produtos.
+
 ## Frete automatico Brasil -> Brasil
 
 Esta etapa consulta Correios PAC e SEDEX pelo Melhor Envio, a partir do seu
@@ -1807,6 +1823,18 @@ Conferencia antes de usar com clientes:
 
 Testes automatizados usam remetente simulado e banco temporario; nao enviam e-mails reais.
 Referencias: [SMTP do Nodemailer](https://nodemailer.com/smtp) e [recuperacao de senha da OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html).
+
+### E-mails do pedido
+
+Com o SMTP configurado, a loja envia ao e-mail da conta um aviso quando registra o pedido,
+confirma o Pix manual, marca o envio com rastreio, recebe a confirmação de entrega do cliente
+ou cancela o pedido. O cancelamento e a confirmação do reembolso são avisos separados.
+O link de acompanhamento exige login. Pedidos sem conta não usam o e-mail de entrega como alternativa.
+
+Cada mudança grava um aviso na mesma transação do pedido. A fila verifica a etapa atual
+antes de enviar e ignora etapas superadas e pedidos com cobrança de teste do Mercado Pago.
+A migração não dispara avisos retroativos. Aplique `npm run db:deploy` e `npm run db:generate`
+antes de iniciar a nova versão local.
 
 ### Avisos de pós-venda por e-mail
 

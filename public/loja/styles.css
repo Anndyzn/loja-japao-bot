@@ -1647,6 +1647,20 @@ body:has(.cart-drawer.open) { overflow: hidden; }
 #checkout-endereco-campos summary, #checkout-contato summary { color: var(--accent-dark); }
 #cep-feedback { font-size: .8rem; line-height: 1.35; }
 .checkout-frete #calcular-frete { min-height: 44px; }
+#consultar-entrega, #agendar-retirada, .contato-entrega {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    padding: 8px 14px;
+    border: 1px solid var(--green);
+    border-radius: 10px;
+    color: var(--green);
+    background: #f1f8f3;
+    font-weight: 700;
+    text-align: center;
+    text-decoration: none;
+}
 #frete-opcoes { display: grid; gap: 8px; }
 #frete-opcoes label {
     display: grid;

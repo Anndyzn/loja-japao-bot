@@ -1,4 +1,5 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { distanciaLocal, taxaLocal } from "./entrega-local.js";
 import { env } from "../config/env.js";
 import { prisma } from "../lib/prisma.js";
 
@@ -6,7 +7,7 @@ export type ItemFrete = {
     produto: { id: number; preco: unknown; pesoKg: unknown; alturaCm: number | null; larguraCm: number | null; comprimentoCm: number | null };
     quantidade: number;
 };
-export type Frete = { valor: number; servicoId: string; servico: string; transportadora: string; prazoDias: number; ambiente: string };
+export type Frete = { valor: number; servicoId: string; servico: string; transportadora: string; prazoDias: number | null; ambiente: string };
 export class ErroFrete extends Error {
     constructor(message: string, public status = 400) { super(message); }
 }
@@ -19,7 +20,7 @@ function produtosCotacao(itens: ItemFrete[]) {
 }
 function resumoCotacao(itens: ItemFrete[], cep: string) {
     return createHash("sha256").update(JSON.stringify({
-        origem: env.FRETE_CEP_ORIGEM, destino: normalizarCep(cep),
+        local: env.ENTREGA_LOCAL, ponto: env.ORIGEM_FIXA, origem: env.FRETE_CEP_ORIGEM, destino: normalizarCep(cep),
         ambiente: env.MELHOR_ENVIO_AMBIENTE, produtos: produtosCotacao(itens)
     })).digest("hex");
 }
@@ -45,9 +46,12 @@ export function validarCotacaoFrete(token: unknown, itens: ItemFrete[], cep: str
     if (!Number.isFinite(cotacao.expiraEm) || cotacao.expiraEm <= Date.now()) throw new ErroFrete("Cotacao de frete expirou. Calcule novamente");
     if (cotacao.resumo !== resumoCotacao(itens, cep)) throw new ErroFrete("Produtos, precos ou CEP mudaram. Calcule o frete novamente");
     const f = cotacao.frete as Frete;
-    if (!f || !Number.isFinite(f.valor) || f.valor < 0 || !Number.isInteger(f.prazoDias) || f.prazoDias < 0 ||
+    if (!f || !Number.isFinite(f.valor) || f.valor < 0 ||
         typeof f.servicoId !== "string" || typeof f.servico !== "string" || typeof f.transportadora !== "string" ||
-        f.ambiente !== env.MELHOR_ENVIO_AMBIENTE || (env.IS_PRODUCTION && f.ambiente !== "production")) {
+        (env.ENTREGA_LOCAL
+            ? f.ambiente !== "local" || (f.servicoId === "retirada" ? f.valor !== 0 : f.servicoId !== "entrega-local" || ![10, 20, 30].includes(f.valor))
+            : f.prazoDias == null || !Number.isInteger(f.prazoDias) || f.prazoDias < 0 ||
+              f.ambiente !== env.MELHOR_ENVIO_AMBIENTE || (env.IS_PRODUCTION && f.ambiente !== "production"))) {
         throw new ErroFrete("Cotacao de frete invalida. Calcule novamente");
     }
     return f;
@@ -74,7 +78,7 @@ export async function cotarFrete(cepEntrada: unknown, itensEntrada: unknown, per
         if (quantidade > 999) throw new ErroFrete("Quantidade por produto deve ser ate 999");
         quantidades.set(item.produtoId, quantidade);
     }
-    conferirConfiguracao();
+    if (!env.ENTREGA_LOCAL) conferirConfiguracao();
     const produtos = await prisma.produto.findMany({where:{id:{in:[...quantidades.keys()]}}});
     const itens: ItemFrete[] = [];
     for (const [id,quantidade] of quantidades) {
@@ -82,10 +86,23 @@ export async function cotarFrete(cepEntrada: unknown, itensEntrada: unknown, per
         if (!produto || (!produto.publicadoNaLoja && !permitirInternos)) throw new ErroFrete("Um produto nao esta disponivel para entrega");
         if (produto.tipoEnvio === "internacional_direto") throw new ErroFrete("Produto de envio internacional direto deve ser solicitado por cotacao", 422);
         if (produto.estoque < quantidade) throw new ErroFrete("Estoque insuficiente para " + produto.nome);
-        if (![produto.pesoKg,produto.alturaCm,produto.larguraCm,produto.comprimentoCm].every(v=>v !== null && Number.isFinite(Number(v)) && Number(v)>0)) {
+        if (!env.ENTREGA_LOCAL && ![produto.pesoKg,produto.alturaCm,produto.larguraCm,produto.comprimentoCm].every(v=>v !== null && Number.isFinite(Number(v)) && Number(v)>0)) {
             throw new ErroFrete("O produto " + produto.nome + " ainda nao tem peso e medidas de envio cadastrados", 422);
         }
         itens.push({produto,quantidade});
+    }
+    const subtotalProdutos = Number(itens.reduce((sum,i)=>sum + Number((Number(i.produto.preco)*i.quantidade).toFixed(2)),0).toFixed(2));
+    if (env.ENTREGA_LOCAL) {
+        const cep = normalizarCep(cepEntrada);
+        const km = await distanciaLocal(env.ORIGEM_FIXA, env.FRETE_CEP_ORIGEM, cep);
+        const valor = km === null ? null : taxaLocal(km);
+        const opcao = (servicoId: string, servico: string, valor: number) => ({
+            ...assinarCotacaoFrete({ servicoId, servico, valor, transportadora: "Loja", prazoDias: null, ambiente: "local" }, itens, cep),
+            whatsapp: env.LOJA_WHATSAPP
+        });
+        const opcoes = [opcao("retirada", "Retirada no local", 0)];
+        if (valor !== null) opcoes.unshift(opcao("entrega-local", "Entrega local", valor));
+        return { subtotalProdutos, opcoes };
     }
     const url = env.MELHOR_ENVIO_AMBIENTE === "production" ? "https://melhorenvio.com.br" : "https://sandbox.melhorenvio.com.br";
     let resposta: Response;
@@ -121,7 +138,7 @@ export async function cotarFrete(cepEntrada: unknown, itensEntrada: unknown, per
         throw new ErroFrete("Nenhuma opcao de entrega disponivel para este CEP e estes produtos", 422);
     }
     return {
-        subtotalProdutos: Number(itens.reduce((sum,i)=>sum + Number((Number(i.produto.preco)*i.quantidade).toFixed(2)),0).toFixed(2)),
+        subtotalProdutos,
         opcoes: opcoes.sort((a,b)=>a.valor-b.valor)
     };
 }

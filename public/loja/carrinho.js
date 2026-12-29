@@ -59,6 +59,7 @@ function invalidarFrete() {
     freteErro = "";
     listaFretes.replaceChildren();
     listaFretes.hidden = true;
+    document.querySelector("#consultar-entrega").hidden = true;
     calcularFreteButton.disabled = false;
     calcularFreteButton.textContent = "Calcular frete";
     freteFeedback.textContent = "";
@@ -196,7 +197,7 @@ function chaveDaCotacao() {
     return JSON.stringify([
         cepInput.value.replace(/\D/g, ""),
         ...Array.from(carrinho.values(), ({ produto, quantidade }) => [
-            produto.id, quantidade, Number(produto.preco), Number(produto.pesoKg),
+            produto.id, quantidade, produto.entregaLocal, Number(produto.preco), Number(produto.pesoKg),
             produto.alturaCm, produto.larguraCm, produto.comprimentoCm
         ]).sort((a, b) => a[0] - b[0])
     ]);
@@ -383,7 +384,7 @@ function etapaIndice(etapa) {
 }
 
 function itemSemEntrega() {
-    return Array.from(carrinho.values()).find(item => item.produto.medidasEnvioPendentes?.length > 0);
+    return Array.from(carrinho.values()).find(item => !item.produto.entregaLocal && item.produto.medidasEnvioPendentes?.length > 0);
 }
 
 function validarCarrinho() {
@@ -468,7 +469,16 @@ function navegarEtapa(etapa) {
     }
 }
 
+function contatoEntrega(id, telefone, mensagem) {
+    const link = document.querySelector(id);
+    link.hidden = !/^[1-9]\d{9,10}$/.test(telefone ?? "");
+    if (!link.hidden) link.href = "https://wa.me/55" + telefone + "?text=" + encodeURIComponent(mensagem);
+}
+
 function prazoFrete(frete) {
+    if (frete.ambiente === "local") return frete.servicoId === "retirada"
+        ? "Combine o horário pelo WhatsApp antes de ir à loja."
+        : "Taxa pelo raio estimado do CEP. Horário a combinar.";
     return frete.prazoDias + (frete.prazoDias === 1 ? " dia útil" : " dias úteis");
 }
 
@@ -487,6 +497,11 @@ function atualizarRevisaoPedido() {
     document.querySelector("#payment-address").textContent = formatarEndereco(endereco)
         + (endereco.referencia ? " · Referência: " + endereco.referencia : "");
     const frete = obterFreteSelecionado();
+    if (frete.ambiente === "local") {
+        if (frete.servicoId === "retirada") document.querySelector("#payment-address").textContent = "Retirada na loja";
+        paymentEntrega.textContent = frete.servico + " · " + prazoFrete(frete);
+        return;
+    }
     paymentEntrega.textContent = frete.transportadora + " · " + frete.servico + " · "
         + prazoFrete(frete) + " após a postagem" + (frete.ambiente === "sandbox" ? " (simulação)" : "");
 }
@@ -552,7 +567,7 @@ function criarLinhaCarrinho(item) {
     detalhe.className = "cart-item-detail";
     detalhe.textContent = `${formatarMoeda(produto.preco)} cada`;
 
-    const semEntrega = produto.medidasEnvioPendentes?.length > 0;
+    const semEntrega = !produto.entregaLocal && produto.medidasEnvioPendentes?.length > 0;
     info.append(titulo, detalhe);
     if (semEntrega) {
         const remover = document.createElement("button");
@@ -632,7 +647,13 @@ function renderizarPedidoCriado(pedido) {
     orderNumber.textContent = `Pedido #${pedido.id}`;
     const status = pedido.envioPausadoPorCancelamento ? "Cancelamento em análise" :
         pedido.status === "pendente" ? "Aguardando pagamento" : pedido.status;
-    orderStatus.textContent = `${status} - produtos ${formatarMoeda(pedido.subtotalProdutos)} + frete ${formatarMoeda(pedido.freteValor)} = ${formatarMoeda(pedido.total)}. ${pedido.freteTransportadora} / ${pedido.freteServico}: ${pedido.fretePrazoDias} dias uteis apos postagem.${pedido.freteAmbiente === "sandbox" ? " SIMULACAO DE FRETE." : ""}`;
+    const entrega = pedido.freteAmbiente === "local" ? pedido.freteServico :
+        pedido.freteTransportadora + " / " + pedido.freteServico + ": " + pedido.fretePrazoDias + " dias úteis após a postagem." +
+        (pedido.freteAmbiente === "sandbox" ? " SIMULACAO DE FRETE." : "");
+    orderStatus.textContent = status + " · Produtos " + formatarMoeda(pedido.subtotalProdutos) + " + frete " +
+        formatarMoeda(pedido.freteValor) + " = " + formatarMoeda(pedido.total) + " · " + entrega;
+    contatoEntrega("#agendar-retirada", pedido.freteServicoId === "retirada" ? pedido.whatsappLoja : null,
+        "Olá! Gostaria de combinar a retirada do pedido #" + pedido.id + ".");
     const quadroPix = pedido.envioPausadoPorCancelamento ? null : criarQuadroPagamento(pedido);
     document.querySelector("#order-pix").replaceChildren(...(quadroPix ? [quadroPix] : []));
     trackingLink.href = `/loja/acompanhamento?pedido=${pedido.id}`;
@@ -691,13 +712,20 @@ function exibirOpcoesFrete(opcoes, subtotal, selecionada) {
         prazo.textContent = prazoFrete(frete)
             + (frete.ambiente === "sandbox" ? " (simulação)" : "");
         const preco = document.createElement("strong");
-        preco.textContent = formatarMoeda(frete.valor);
+        preco.textContent = frete.servicoId === "retirada" ? "Grátis" : formatarMoeda(frete.valor);
         opcao.append(radio, servico, preco, prazo);
         return opcao;
     }));
     listaFretes.hidden = false;
     calcularFreteButton.textContent = "Recalcular frete";
-    freteFeedback.textContent = "Escolha uma opção. O prazo começa após a postagem.";
+    const retirada = opcoes.find(opcao => opcao.servicoId === "retirada");
+    const consultar = retirada && opcoes.length === 1;
+    freteFeedback.textContent = consultar
+        ? "CEP fora do raio de 10 km ou sem localização. Consulte o valor antes de pagar ou escolha a retirada gratuita."
+        : retirada ? "Entrega por raio aproximado do CEP ou retirada agendada."
+        : "Escolha uma opção. O prazo começa após a postagem.";
+    contatoEntrega("#consultar-entrega", consultar ? retirada.whatsapp : null,
+        "Olá! Gostaria de consultar a entrega para o CEP " + cepInput.value + ".");
     atualizarTotais();
 }
 listaFretes.addEventListener("change", () => {

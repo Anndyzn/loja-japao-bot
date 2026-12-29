@@ -230,6 +230,11 @@ function validarFrete() {
     const contato = obterVariavel("MELHOR_ENVIO_CONTATO");
 
     if (!/^\d{8}$/.test(cepOrigem) || PLACEHOLDERS_FRETE.has(cepOrigem)) problemas.push("FRETE_CEP_ORIGEM deve conter os 8 digitos reais do CEP de postagem");
+    if (obterVariavel("FRETE_MODO") === "local") {
+        if (!/^[1-9]\d{9,10}$/.test(obterVariavel("LOJA_WHATSAPP").replace(/\D/g, ""))) erros.push("Configure LOJA_WHATSAPP com DDD");
+        else oks.push("Entrega local e retirada agendada configuradas");
+        return;
+    }
     if (!token || PLACEHOLDERS_FRETE.has(token)) problemas.push("MELHOR_ENVIO_TOKEN nao configurado; cotacao de frete indisponivel");
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contato) || PLACEHOLDERS_FRETE.has(contato)) problemas.push("MELHOR_ENVIO_CONTATO deve ser um email valido e real");
     if (!["sandbox", "production"].includes(ambiente)) erros.push("MELHOR_ENVIO_AMBIENTE deve ser sandbox ou production");

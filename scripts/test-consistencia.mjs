@@ -34,7 +34,7 @@ try {
     const code = await new Promise((resolve,reject)=> {
         const child = spawn(process.execPath,['--import','tsx','--test','tests/pedidos-consistencia.test.mjs'],{
             stdio:'inherit',
-            env:{...process.env,NODE_ENV:'development',FRETE_CEP_ORIGEM:'01001000',MELHOR_ENVIO_AMBIENTE:'sandbox',MELHOR_ENVIO_TOKEN:'token-exclusivo-testes-frete',MELHOR_ENVIO_CONTATO:'teste@example.com',DATABASE_URL:testeUrl.toString(),CONSISTENCIA_DATABASE_NAME:nome}
+            env:{...process.env,NODE_ENV:'development',FRETE_MODO:'melhor_envio',FRETE_CEP_ORIGEM:'01001000',MELHOR_ENVIO_AMBIENTE:'sandbox',MELHOR_ENVIO_TOKEN:'token-exclusivo-testes-frete',MELHOR_ENVIO_CONTATO:'teste@example.com',DATABASE_URL:testeUrl.toString(),CONSISTENCIA_DATABASE_NAME:nome}
         });
         child.once('error',reject);
         child.once('exit',code=>resolve(code??1));

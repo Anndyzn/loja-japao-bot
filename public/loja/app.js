@@ -129,7 +129,7 @@ function produtoEhInternacional(produto) {
 }
 
 function entregaIndisponivel(produto) {
-    return !produtoEhInternacional(produto) && produto.estoque > 0 && produto.medidasEnvioPendentes?.length > 0;
+    return !produto.entregaLocal && !produtoEhInternacional(produto) && produto.estoque > 0 && produto.medidasEnvioPendentes?.length > 0;
 }
 
 function sincronizarCarrinhoComProdutos() {

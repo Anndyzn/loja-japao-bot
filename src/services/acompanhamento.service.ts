@@ -1,3 +1,4 @@
+import { env } from "../config/env.js";
 import { resumoMercadoPago } from "./mercado-pago.service.js";
 import type { StatusPedido } from "../../generated/prisma/client.js";
 import { prisma } from "../lib/prisma.js";
@@ -79,7 +80,9 @@ export async function obterAcompanhamentoPedido(pedidoId: number, clienteAutenti
         pedidoId: pedido.id,
         status: pedido.status,
         mensagem: mensagemReembolso ?? (devolucaoPixPendente ? "Pedido cancelado. Devolução do Pix pendente." : mercadoPago.revisao
-            ? "Pagamento em revisao. Fale com a loja antes de continuar." : obterMensagemAcompanhamento(pedido.status)),
+            ? "Pagamento em revisao. Fale com a loja antes de continuar." : pedido.freteAmbiente === "local" && pedido.status === "enviado"
+                ? (pedido.freteServicoId === "retirada" ? "Pedido pronto para retirada." : "Seu pedido saiu para entrega.")
+                : obterMensagemAcompanhamento(pedido.status)),
         devolucaoPixPendente,
         ...obterDadosPixManual(pagamentoAprovado || mercadoPago.iniciada ? undefined : { ...pedido, envioPausadoPorCancelamento }),
         rastreio: (pedido.status === "enviado" || pedido.status === "entregue") && pedido.transportadora && pedido.codigoRastreio
@@ -126,6 +129,7 @@ export async function obterAcompanhamentoPedido(pedidoId: number, clienteAutenti
         total: Number(pedido.total),
         subtotalProdutos: Number(pedido.subtotalProdutos),
         freteValor: Number(pedido.freteValor),
+        ...(pedido.freteAmbiente === "local" ? { freteServicoId: pedido.freteServicoId, whatsappLoja: env.LOJA_WHATSAPP } : {}),
         freteServico: pedido.freteServico,
         freteTransportadora: pedido.freteTransportadora,
         fretePrazoDias: pedido.fretePrazoDias,

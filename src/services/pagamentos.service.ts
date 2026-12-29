@@ -167,7 +167,8 @@ export async function criarPagamento(
                 id: pedidoId
             },
             data: {
-                status: "pago"
+                status: "pago",
+                emailsEtapa: { create: { etapa: "pago" } }
             }
         });
 

@@ -1,3 +1,4 @@
+import { origemFixa } from "../services/entrega-local.js";
 import { lerConfiguracaoMercadoPago } from "./mercado-pago.js";
 import { lerConfiguracaoEmail } from "./email.js";
 import { validarCpf } from "../utils/cpf.js";
@@ -154,7 +155,15 @@ carregarEnvLocal();
 const nodeEnv = process.env.NODE_ENV?.trim() || "development";
 const producao = nodeEnv === "production";
 
+const modoFrete = obterTextoOpcional("FRETE_MODO", "melhor_envio");
+const whatsapp = obterTextoOpcional("LOJA_WHATSAPP", "").replace(/\D/g, "");
+if (!["local", "melhor_envio"].includes(modoFrete)) throw new Error("FRETE_MODO inválido");
+if (modoFrete === "local" && !/^[1-9]\d{9,10}$/.test(whatsapp)) throw new Error("Configure LOJA_WHATSAPP com DDD, sem +55");
+
 export const env = {
+    ENTREGA_LOCAL: modoFrete === "local",
+    LOJA_WHATSAPP: whatsapp,
+    ORIGEM_FIXA: origemFixa(obterTextoOpcional("FRETE_ORIGEM_COORDENADAS", "")),
     MERCADO_PAGO: lerConfiguracaoMercadoPago(process.env),
     EMAIL_RECUPERACAO: lerConfiguracaoEmail(process.env, producao),
     NODE_ENV: nodeEnv,

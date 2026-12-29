@@ -31,6 +31,7 @@ export async function confirmarRecebimento(pedidoId: number, clienteId: number) 
             where: { id: pedidoId },
             data: {
                 status: "entregue",
+                emailsEtapa: { create: { etapa: "entregue" } },
                 historico: { create: { status: "entregue", descricao: "Recebimento confirmado pelo cliente." } }
             },
             select: { status: true }

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { DadosCriacaoCliente } from "./clientes.service.js";
 import type { Prisma, StatusPedido, TipoEnvioPedido } from "../../generated/prisma/client.js";
 import { prisma } from "../lib/prisma.js";
+import { env } from "../config/env.js";
 import { validarCotacaoFrete, ErroFrete } from "./fretes.service.js";
 import { bloquearPedido, bloquearProduto } from "../utils/bloqueios.js";
 import { normalizarTelefoneCliente, telefonePertenceAOutroCliente } from "../utils/telefone-cliente.js";
@@ -262,6 +263,7 @@ function formatarPedido(pedido: PedidoComItens): PedidoResposta {
         subtotalProdutos: Number(pedido.subtotalProdutos),
         freteValor: Number(pedido.freteValor),
         freteServicoId: pedido.freteServicoId,
+        ...(pedido.freteAmbiente === "local" ? { whatsappLoja: env.LOJA_WHATSAPP } : {}),
         freteServico: pedido.freteServico,
         freteTransportadora: pedido.freteTransportadora,
         fretePrazoDias: pedido.fretePrazoDias,
@@ -828,7 +830,7 @@ async function criarPedidoNaTransacao(
     }
 
     const novoPedido = await tx.pedido.create({
-        data: dadosPedido,
+        data: { ...dadosPedido, emailsEtapa: { create: { etapa: "pendente" } } },
         include: includeItensPedido
     });
 
@@ -907,7 +909,7 @@ export async function atualizarStatusPedidoPorId(
                 return { mensagemErro: "Pedido precisa ter pagamento registrado antes de ser enviado" };
             }
 
-            if (!pedido.transportadora || !pedido.codigoRastreio) {
+            if (pedido.freteAmbiente !== "local" && (!pedido.transportadora || !pedido.codigoRastreio)) {
                 return {
                     mensagemErro: "Informe o rastreio antes de marcar o pedido como enviado"
                 };
@@ -935,7 +937,8 @@ export async function atualizarStatusPedidoPorId(
                 id
             },
             data: {
-                status
+                status,
+                emailsEtapa: { create: { etapa: status } }
             },
             include: includeItensPedido
         });
@@ -944,7 +947,9 @@ export async function atualizarStatusPedidoPorId(
             data: {
                 pedidoId: id,
                 status,
-                descricao: obterDescricaoHistoricoStatus(status)
+                descricao: status === "enviado" && pedido.freteAmbiente === "local"
+                    ? (pedido.freteServicoId === "retirada" ? "Pedido disponível para retirada agendada." : "Pedido saiu para entrega local.")
+                    : obterDescricaoHistoricoStatus(status)
             }
         });
 
@@ -966,6 +971,7 @@ export async function atualizarRastreioPedidoPorId(
             include: includeItensPedido
         });
         if (!pedido) return { mensagemErro: "Pedido nao encontrado" };
+        if (pedido.freteAmbiente === "local") return { mensagemErro: "Esta modalidade dispensa rastreio." };
         if (pedido.status !== "pago" && pedido.status !== "enviado") {
             return { mensagemErro: "Rastreio so pode ser informado para pedidos pagos ou enviados" };
         }

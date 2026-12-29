@@ -657,7 +657,7 @@ function obterTipoAcaoPedido(pedido) {
         return "pix";
     }
 
-    if (pedido.status === "pago" && (!pedido.transportadora || !pedido.codigoRastreio)) {
+    if (pedido.status === "pago" && pedido.freteAmbiente !== "local" && (!pedido.transportadora || !pedido.codigoRastreio)) {
         return "rastreio";
     }
 
@@ -674,7 +674,7 @@ function obterPrioridadeAcaoPedido(pedido) {
         return Date.now() - new Date(pedido.criadoEm).getTime() >= 86400000 ? 1 : 4;
     }
 
-    if (pedido.status === "pago" && (!pedido.transportadora || !pedido.codigoRastreio)) {
+    if (pedido.status === "pago" && pedido.freteAmbiente !== "local" && (!pedido.transportadora || !pedido.codigoRastreio)) {
         return 2;
     }
 
@@ -705,7 +705,7 @@ function contarAcoesPedidos(pedidos) {
             return contadores;
         }
 
-        if (pedido.status === "pago" && (!pedido.transportadora || !pedido.codigoRastreio)) {
+        if (pedido.status === "pago" && pedido.freteAmbiente !== "local" && (!pedido.transportadora || !pedido.codigoRastreio)) {
             contadores.rastreio++;
             return contadores;
         }
@@ -1724,7 +1724,7 @@ function criarCelulaMedidasProduto(produto) {
     const wrapper = document.createElement("div");
     wrapper.append(criarStatusBadge(
         pendentes.length ? "incompleto" : "aprovado",
-        pendentes.length ? "Completar medidas" : "Medidas completas"
+        pendentes.length ? (produto.entregaLocal ? "Opcional para entrega local" : "Completar medidas") : "Medidas completas"
     ));
     const detalhe = document.createElement("p");
     detalhe.className = "muted-cell";
@@ -2906,6 +2906,22 @@ function criarWhatsAppPedido(pedido, cliente, pixReembolsado) {
     return secao;
 }
 
+function tituloEnvioLocal(pedido) {
+    return pedido.freteServicoId === "retirada" ? "Pronto para retirada" : "Saiu para entrega";
+}
+
+function botaoEnvioLocal(pedido, acoes, modal = false) {
+    const titulo = tituloEnvioLocal(pedido);
+    const botao = criarBotao(titulo, "small-button");
+    botao.addEventListener("click", async () => {
+        if (!window.confirm("Pedido #" + pedido.id + ": confirmar “" + titulo + "”? O cliente será avisado.")) return;
+        const consulta = consultaPedidoAtual;
+        const ok = await atualizarStatusPedido(pedido.id, "enviado", acoes);
+        if (ok && modal && consulta === consultaPedidoAtual) await carregarDetalhesPedidoNoModal(pedido.id, consulta);
+    });
+    return botao;
+}
+
 function criarRastreioPedido(pedido) {
     const secao = criarSecaoPedido("Entrega e rastreio");
     secao.dataset.secaoPedido = "rastreio";
@@ -2924,6 +2940,13 @@ function criarRastreioPedido(pedido) {
         const aviso = document.createElement("p");
         aviso.textContent = "Pagamento Mercado Pago de teste: nao postar nem enviar mercadoria real.";
         secao.append(aviso);
+        return secao;
+    }
+    if (pedido.freteAmbiente === "local") {
+        secao.append(criarDetalhePedido("Atendimento", pedido.freteServicoId === "retirada"
+            ? "Combine o horário pelo WhatsApp. Avise quando o pedido estiver pronto."
+            : "Combine a entrega pelo WhatsApp. Avise quando o pedido sair."));
+        if (pedido.status === "pago" && !pedido.envioPausadoPorCancelamento) secao.append(botaoEnvioLocal(pedido, secao, true));
         return secao;
     }
     if (pedido.status !== "pago" && pedido.status !== "enviado") {
@@ -3852,6 +3875,9 @@ function obterProximaAcaoPedido(pedido) {
                 prioridade: "ok"
             };
         }
+        if (pedido.freteAmbiente === "local") {
+            return { texto: tituloEnvioLocal(pedido), detalhe: "Combine o horário pelo WhatsApp.", status: "pago", prioridade: "envio" };
+        }
         if (pedido.transportadora && pedido.codigoRastreio) {
             return {
                 texto: "Marcar enviado",
@@ -3882,8 +3908,8 @@ function obterProximaAcaoPedido(pedido) {
 
     if (pedido.status === "enviado") {
         return {
-            texto: "Acompanhar entrega",
-            detalhe: pedido.codigoRastreio ? pedido.codigoRastreio : "Pedido ja saiu para envio.",
+            texto: pedido.freteServicoId === "retirada" ? "Aguardar retirada" : "Acompanhar entrega",
+            detalhe: pedido.freteAmbiente === "local" ? tituloEnvioLocal(pedido) : pedido.codigoRastreio ? pedido.codigoRastreio : "Pedido ja saiu para envio.",
             status: "enviado",
             prioridade: "ok"
         };
@@ -3951,7 +3977,9 @@ function criarLinhaPedido(pedido) {
         actions.append(verificarMp);
     }
     if (pedido.status === "pago" && !pedido.pagamentoMercadoPagoIniciado && !pedido.envioPausadoPorCancelamento) {
-        if (pedido.transportadora && pedido.codigoRastreio) {
+        if (pedido.freteAmbiente === "local") {
+            actions.append(botaoEnvioLocal(pedido, actions));
+        } else if (pedido.transportadora && pedido.codigoRastreio) {
             adicionarAcao("Enviar", "enviado");
         } else {
             const adicionarRastreio = criarBotao("Rastreio", "small-button");
@@ -3970,7 +3998,7 @@ function criarLinhaPedido(pedido) {
 
     const situacao = document.createElement("div");
     situacao.className = "pedido-status-lista";
-    situacao.append(criarStatusBadge(pedido.status));
+    situacao.append(criarStatusBadge(pedido.status, pedido.status === "enviado" && pedido.freteAmbiente === "local" ? tituloEnvioLocal(pedido) : undefined));
     if (pedido.pixManualReembolsado) {
         situacao.append(criarStatusBadge("reembolsado", "Pix reembolsado"));
     }
@@ -5148,7 +5176,7 @@ pedidoCalcularFrete.addEventListener("click", async () => {
         pedidoFreteOpcoes = resposta.opcoes;
         pedidoFreteSubtotal = resposta.subtotalProdutos;
         pedidoFreteAssinatura = assinatura;
-        pedidoFreteSelect.replaceChildren(new Option("Selecione a entrega", ""), ...resposta.opcoes.map(f => new Option(f.transportadora + " / " + f.servico + " - " + formatarMoeda(f.valor) + " - " + f.prazoDias + " dias uteis apos postagem" + (f.ambiente === "sandbox" ? " (SIMULACAO)" : ""), f.token)));
+        pedidoFreteSelect.replaceChildren(new Option("Selecione a entrega", ""), ...resposta.opcoes.map(f => new Option(f.transportadora + " / " + f.servico + " - " + formatarMoeda(f.valor) + (f.ambiente === "local" ? " - horário combinado" : " - " + f.prazoDias + " dias uteis apos postagem") + (f.ambiente === "sandbox" ? " (SIMULACAO)" : ""), f.token)));
         pedidoFreteSelect.disabled = false;
         setFeedback(pedidoFreteFeedback, "Escolha uma opcao. Cotacao valida por 15 minutos.");
     } catch (erro) {

@@ -417,3 +417,20 @@ test('produto sem medidas impede retomar entrega e pode ser removido sem perder 
     assert.equal(tela.api.podeIrParaEtapa('entrega'), true);
     assert.deepEqual(JSON.parse(storage.get('lojaJapaoCarrinho')).map(i => i.produto.id), [2]);
 });
+
+test('retirada grátis sem medidas e consulta por WhatsApp sem cobrança automática', async () => {
+    const retirada = { ...opcao(), ambiente: 'local', servicoId: 'retirada', servico: 'Retirada no local',
+        transportadora: 'Loja', whatsapp: '11900000000', prazoDias: null, valor: 0 };
+    const tela = await loja(async () => json({subtotalProdutos:20, opcoes:[retirada]}), {
+        produtos:[{ ...produto, entregaLocal:true, medidasEnvioPendentes:['alturaCm'] }]
+    });
+    await tela.calcular();
+    assert.equal(tela.el('#consultar-entrega').hidden, false);
+    assert.ok(tela.el('#consultar-entrega').href.startsWith('https://wa.me/5511900000000?'));
+    assert.equal(tela.api.podeIrParaEtapa('pagamento'), false);
+    await tela.selecionar('cotacao');
+    assert.match(tela.el('#frete-total').textContent, /20,00/);
+    tela.api.navegarEtapa('pagamento');
+    assert.match(tela.el('#payment-entrega').textContent, /WhatsApp/);
+    assert.doesNotMatch(tela.el('#payment-entrega').textContent, /postagem/);
+});

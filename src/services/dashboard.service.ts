@@ -10,8 +10,13 @@ export async function obterResumoDashboard() {
     ] };
     const precisaPagamento: Prisma.PedidoWhereInput = { status: "pendente", NOT: precisaPosVenda };
     const prontoParaEnvio: Prisma.PedidoWhereInput = { status: "pago", cobrancaMercadoPago: { is: null }, NOT: precisaPosVenda };
-    const precisaRastreio: Prisma.PedidoWhereInput = { ...prontoParaEnvio, OR: [{ transportadora: null }, { codigoRastreio: null }] };
-    const precisaEnvio: Prisma.PedidoWhereInput = { ...prontoParaEnvio, transportadora: { not: null }, codigoRastreio: { not: null } };
+    const precisaRastreio: Prisma.PedidoWhereInput = { ...prontoParaEnvio, AND: [
+        { OR: [{ freteAmbiente: null }, { freteAmbiente: { not: "local" } }] },
+        { OR: [{ transportadora: null }, { codigoRastreio: null }] }
+    ] };
+    const precisaEnvio: Prisma.PedidoWhereInput = { ...prontoParaEnvio, OR: [
+        { freteAmbiente: "local" }, { transportadora: { not: null }, codigoRastreio: { not: null } }
+    ] };
     const incluirClientePedido = {
         cobrancaMercadoPago: { select: { revisao: true } },
         solicitacoesPosVenda: { where: { status: { not: "encerrada" } }, select: { id: true }, take: 1 },
@@ -205,6 +210,8 @@ export async function obterResumoDashboard() {
                 posVendaPendente: pedido.solicitacoesPosVenda.length > 0,
                 devolucaoPixPendente: pedido.status === "cancelado" && pedido.cobrancaMercadoPago === null && pedido.pagamentos.length > 0,
                 transportadora: pedido.transportadora,
+                freteAmbiente: pedido.freteAmbiente,
+                freteServicoId: pedido.freteServicoId,
                 codigoRastreio: pedido.codigoRastreio,
                 criadoEm: pedido.criadoEm.toISOString()
             };

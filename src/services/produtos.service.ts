@@ -1,3 +1,4 @@
+import { env } from "../config/env.js";
 import { nomeCategoriaProduto } from "../utils/categorias-produto.js";
 import { prisma } from "../lib/prisma.js";
 import { Prisma, type TipoEnvioPedido } from "../../generated/prisma/client.js";
@@ -29,6 +30,7 @@ type ProdutoResposta = MedidasProduto & Partial<Record<CampoImagemProduto, strin
     marca: string | null;
     conteudo: string | null;
     validade: string | null;
+    entregaLocal?: boolean;
     medidasEnvioPendentes: string[];
     id: number;
     nome: string;
@@ -71,6 +73,7 @@ function formatarProduto(produto: ProdutoBanco): ProdutoResposta {
         marca: produto.marca,
         conteudo: produto.conteudo,
         validade: produto.validade?.toISOString().slice(0, 10) ?? null,
+        ...(env.ENTREGA_LOCAL && produto.tipoEnvio === "nacional" ? { entregaLocal: true } : {}),
         medidasEnvioPendentes: obterMedidasEnvioPendentes(produto),
         pesoKg: produto.pesoKg == null ? null : Number(produto.pesoKg),
         alturaCm: produto.alturaCm,

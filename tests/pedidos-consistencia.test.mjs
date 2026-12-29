@@ -83,8 +83,8 @@ test('pós-venda avisa sobre a solicitação e o Pix devolvido, com nova tentati
     const config = { host: 'smtp.example.com', port: 587, user: 'loja@example.com', password: 'teste',
         remetente: 'loja@example.com', origem: 'https://loja.example' };
     await Promise.all([processarEmailsPedido(config), processarEmailsPedido(config)]);
-    assert.equal(mensagens.length, 1);
-    assert.match(mensagens[0].subject, /Pix devolvido/);
+    assert.deepEqual(mensagens.map(m => m.subject.split(' — ')[0]).sort(), ['Pedido cancelado', 'Pix devolvido']);
+    assert.equal(await prisma.emailPedido.count({ where: { pedidoId: pedido.id, estado: 'superado' } }), 2);
     assert.equal((await prisma.emailPedido.findUniqueOrThrow({ where: { pagamentoId: pagamento.id } })).estado, 'enviado');
     const recebimento = await prisma.emailPedido.findUniqueOrThrow({ where: { solicitacaoId: solicitacao.id } });
     assert.equal(recebimento.estado, 'pendente');
@@ -93,13 +93,56 @@ test('pós-venda avisa sobre a solicitação e o Pix devolvido, com nova tentati
     await prisma.emailPedido.update({ where: { id: recebimento.id }, data: { proximaTentativaEm: new Date(0) } });
     await processarEmailsPedido(config);
     await processarEmailsPedido(config);
-    assert.equal(mensagens.length, 2);
-    assert.match(mensagens[1].subject, /Solicitação recebida/);
+    assert.equal(mensagens.length, 3);
+    assert.match(mensagens[2].subject, /Solicitação recebida/);
     for (const mensagem of mensagens) {
         assert.ok(mensagem.text.includes('https://loja.example/loja/acompanhamento?pedido=' + pedido.id));
         assert.ok(!mensagem.text.includes(pagamento.pixEndToEndId));
     }
     assert.equal((await prisma.emailPedido.findUniqueOrThrow({ where: { solicitacaoId: solicitacao.id } })).estado, 'enviado');
+});
+
+test('avisos de pedido acompanham o Pix até a entrega sem duplicar mensagens', async (t) => {
+    const email = 'etapas@example.com';
+    const conta = await prisma.contaCliente.create({ data: { email, cliente: { create: {
+        nome: 'Teste de etapas', telefone: '11977770000', endereco: 'Rua privada', cep: '01001000',
+        numero: '1', bairro: 'Centro', cidade: 'São Paulo', estado: 'SP'
+    } } } });
+    const mensagens = [];
+    t.mock.method(nodemailer, 'createTransport', () => ({ async sendMail(mensagem) {
+        mensagens.push(mensagem);
+        return { accepted: [email] };
+    } }));
+    const config = { host: 'smtp.example.com', port: 587, user: 'loja@example.com', password: 'teste',
+        remetente: 'loja@example.com', origem: 'https://loja.example' };
+    const p = await produto();
+    const { pedido } = await criarPedido(conta.clienteId, [{ produtoId: p.id, quantidade: 1 }]);
+    const id = pedido.id;
+    await processarEmailsPedido(config);
+    const { pagamento } = await pagar(id, 'pix');
+    await processarEmailsPedido(config);
+    await rastreio(id, 'Correios', 'BR123');
+    await status(id, 'enviado');
+    await status(id, 'enviado');
+    await Promise.all([processarEmailsPedido(config), processarEmailsPedido(config)]);
+    await confirmarRecebimento(id, conta.clienteId);
+    await confirmarRecebimento(id, conta.clienteId);
+    await processarEmailsPedido(config);
+    await processarEmailsPedido(config);
+    assert.deepEqual(mensagens.map(m => m.subject), [
+        'Pedido recebido', 'Pagamento confirmado', 'Pedido enviado', 'Entrega confirmada'
+    ].map(titulo => titulo + ' — pedido #' + id));
+    assert.match(mensagens[2].text, /Correios.*BR123/s);
+    for (const mensagem of mensagens) {
+        assert.equal(mensagem.to.address, email);
+        assert.ok(mensagem.text.includes('https://loja.example/loja/acompanhamento?pedido=' + id));
+        assert.ok(!mensagem.text.includes(pagamento.pixEndToEndId));
+        assert.ok(!mensagem.text.includes('Rua privada'));
+    }
+    const semConta = await fixture();
+    await processarEmailsPedido(config);
+    assert.equal(mensagens.length, 4);
+    assert.equal((await prisma.emailPedido.findFirstOrThrow({where:{pedidoId: semConta.id}})).estado, 'sem_destinatario');
 });
 
 test('seed de producao sem arquivo .env cria apenas o admin e preserva a senha ao repetir', async t => {
@@ -1808,4 +1851,42 @@ test('webhook MP exige assinatura e consulta API; corpo forged nao confirma paga
         servidor.closeAllConnections();await new Promise(resolve=>servidor.close(resolve));
         interceptar.mock.restore();env.MERCADO_PAGO=anterior;
     }
+});
+
+test('raio da loja, retirada e entrega sem rastreio preservam estoque e preço cotado', async t => {
+    const { taxaLocal } = await import('../src/services/entrega-local.ts');
+    assert.deepEqual([0, 2, 2.001, 5, 5.001, 10, 10.001].map(taxaLocal), [10,10,20,20,30,30,null]);
+    const anterior = { ...env };
+    t.after(() => Object.assign(env, anterior));
+    Object.assign(env, { ENTREGA_LOCAL:true, ORIGEM_FIXA:{latitude:-23,longitude:-46}, LOJA_WHATSAPP:'11900000000' });
+    t.mock.method(globalThis, 'fetch', async url => {
+        const cep = url.split('/').pop();
+        if (cep === '99999999') throw Error('indisponível');
+        return Response.json({cep, location:{coordinates:{latitude:cep === cliente.cep ? '-23.03':'-24',longitude:'-46'}}});
+    });
+    const p = await prisma.produto.create({data:{nome:'Local',preco:10,estoque:2,publicadoNaLoja:true}});
+    const itens = [{produtoId:p.id,quantidade:1}];
+    for (const cep of ['99999999','20000000']) {
+        const { opcoes } = await cotarFrete(cep,itens);
+        assert.deepEqual(opcoes.map(o=>o.servicoId),['retirada']);
+    }
+    const {opcoes} = await cotarFrete(cliente.cep,itens);
+    assert.deepEqual(opcoes.map(o=>o.valor),[20,0]);
+    for (const opcao of opcoes) {
+        const token = opcao.token;
+        const cotados = [{produto:p,quantidade:1}];
+        assert.throws(()=>validarCotacaoFrete(token,cotados,'20000000'));
+        const {pedido} = await criarPedidoReal(cliente.id,itens,undefined,{freteToken:token});
+        assert.equal(pedido.total,10+opcao.valor);
+        assert.equal(pedido.fretePrazoDias,null);
+        assert.equal(pedido.whatsappLoja,env.LOJA_WHATSAPP);
+        assert.ok((await status(pedido.id,'enviado')).mensagemErro);
+        await pagar(pedido.id,'pix');
+        assert.ok((await status(pedido.id,'enviado')).pedido);
+        const {acompanhamento} = await obterAcompanhamentoPedido(pedido.id,cliente.id);
+        assert.equal(acompanhamento.freteServicoId,opcao.servicoId);
+        assert.match(acompanhamento.mensagem,opcao.valor ? /entrega/ : /retirada/);
+        await confirmarRecebimento(pedido.id,cliente.id);
+    }
+    assert.equal(await estoque(p),0);
 });
