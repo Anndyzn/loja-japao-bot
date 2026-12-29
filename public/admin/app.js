@@ -41,7 +41,7 @@ const produtoTipoEnvioFiltro = document.querySelector("#produto-tipo-envio-filtr
 const produtoEstoqueBaixoFiltro = document.querySelector("#produto-estoque-baixo-filtro");
 const produtoFiltrosLimpar = document.querySelector("#produto-filtros-limpar");
 const produtoMedidasIncompletasFiltro = document.querySelector("#produto-medidas-incompletas-filtro");
-const camposMedidasProduto = ["pesoKg", "alturaCm", "larguraCm", "comprimentoCm"];
+const camposDimensoesProduto = ["alturaCm", "larguraCm", "comprimentoCm"];
 const produtosTbody = document.querySelector("#produtos-tbody");
 const produtoListaResumo = document.querySelector("#produto-lista-resumo");
 const produtoPaginacao = document.querySelector("#produto-paginacao");
@@ -1714,6 +1714,11 @@ async function carregarDashboard() {
     renderizarPaineisDashboardPadrao(resumo);
 }
 
+// O admin trabalha em gramas inteiras. A API mantém o peso em kg com três casas.
+function pesoEmGramas(pesoKg) {
+    return pesoKg == null ? "" : Math.round(pesoKg * 1000);
+}
+
 function criarCelulaMedidasProduto(produto) {
     const pendentes = produto.medidasEnvioPendentes ?? [];
     const wrapper = document.createElement("div");
@@ -1729,11 +1734,12 @@ function criarCelulaMedidasProduto(produto) {
         const completar = criarBotao("Completar medidas");
         completar.addEventListener("click", () => {
             abrirModalProduto(produto);
-            produtoEditForm.elements[pendentes[0]]?.focus();
+            const primeiro = pendentes[0] === "pesoKg" ? "pesoGramas" : pendentes[0];
+            produtoEditForm.elements[primeiro]?.focus();
         });
         wrapper.append(detalhe, completar);
     } else {
-        detalhe.textContent = produto.pesoKg + " kg | " + produto.alturaCm + " × " + produto.larguraCm + " × " + produto.comprimentoCm + " cm (A × L × C)";
+        detalhe.textContent = pesoEmGramas(produto.pesoKg) + " g | " + produto.alturaCm + " × " + produto.larguraCm + " × " + produto.comprimentoCm + " cm (A × L × C)";
         wrapper.append(detalhe);
     }
     return criarCelulaComConteudo(wrapper);
@@ -2020,10 +2026,11 @@ function abrirModalProduto(produto) {
     produtoEditCategoria.value = produto.categoria ?? "";
     void carregarCategoriasProdutos().catch(erro => setFeedback(produtoEditFeedback, erro.message, "error"));
     produtoEditId.value = String(produto.id);
-    const camposEditaveis = ["nome", "marca", "conteudo", "validade", "descricao", "estoque", ...camposMedidasProduto];
+    const camposEditaveis = ["nome", "marca", "conteudo", "validade", "descricao", "estoque", ...camposDimensoesProduto];
     for (const campo of camposEditaveis) {
         produtoEditForm.elements[campo].value = produto[campo] ?? "";
     }
+    produtoEditForm.elements.pesoGramas.value = pesoEmGramas(produto.pesoKg);
     produtoEditForm.elements.preco.value = produto.preco.toFixed(2);
     produtoEditForm.elements.precoCusto.value = produto.precoCusto?.toFixed(2) ?? "";
     produtoEditForm.elements.publicadoNaLoja.checked = produto.publicadoNaLoja;
@@ -4814,12 +4821,13 @@ function lerDadosProduto(form) {
         validade: campos.validade.value || null,
         descricao: campos.descricao.value.trim() || null,
         precoCusto: campos.precoCusto.value === "" ? null : campos.precoCusto.valueAsNumber,
+        pesoKg: campos.pesoGramas.value === "" ? null : campos.pesoGramas.valueAsNumber / 1000,
         preco: campos.preco.valueAsNumber,
         estoque: campos.estoque.valueAsNumber,
         publicadoNaLoja: campos.publicadoNaLoja.checked,
         tipoEnvio: campos.tipoEnvio.value
     };
-    for (const campo of camposMedidasProduto) {
+    for (const campo of camposDimensoesProduto) {
         const medida = campos[campo];
         dados[campo] = medida.value === "" ? null : medida.valueAsNumber;
     }

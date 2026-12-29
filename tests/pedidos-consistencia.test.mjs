@@ -1283,6 +1283,32 @@ test('contas de clientes e checkout autenticado via HTTP', async t => {
             const outra=await post('/conta/registrar',{...cadastro,cpf:cpfTeste(5),email:'outra@example.com',telefone:'11955556666'});
             assert.deepEqual((await request('/conta/pedidos',{cookie:outra.cookie})).body.dados,[]);
             assert.equal((await request('/pedidos/'+primeiroPedido+'/acompanhamento',{cookie:outra.cookie})).status,404);
+            const pedido = '/pedidos/' + primeiroPedido;
+            for (const [sessao, esperado] of [[undefined, 401], [outra.cookie, 404]]) {
+                assert.equal((await post(pedido + '/recebimento', {}, sessao)).status, esperado);
+                assert.equal((await post(pedido + '/pos-venda', {tipo:'cancelamento'}, sessao)).status, esperado);
+            }
+        });
+        await t.test('visitante e cliente não podem administrar pedidos, pagamentos ou estoque', async () => {
+            const pedido = '/pedidos/' + primeiroPedido;
+            const rotas = [
+                ['GET', '/pedidos'],
+                ['GET', pedido],
+                ['GET', pedido + '/pos-venda'],
+                ['PATCH', pedido + '/status'],
+                ['PATCH', pedido + '/rastreio'],
+                ['PATCH', pedido + '/pos-venda/1'],
+                ['PATCH', pedido + '/itens/1/reposicao'],
+                ['POST', '/pagamentos'],
+                ['POST', '/pagamentos/pedido/' + primeiroPedido + '/devolucao-pix']
+            ];
+            for (const sessao of [undefined, cookie]) {
+                for (const [method, rota] of rotas) {
+                    const body = method === 'GET' ? undefined : {};
+                    const resposta = await request(rota, {method, body, cookie: sessao});
+                    assert.equal(resposta.status, 401, method + ' ' + rota + (sessao ? ' como cliente' : ' sem sessão'));
+                }
+            }
         });
         await t.test('cookie e operacoes de conta recusam expiracao e origem externa',async()=>{
             assert.equal((await post('/conta/entrar',cadastro,undefined,{headers:{'X-Loja-Cliente':''}})).status,403);

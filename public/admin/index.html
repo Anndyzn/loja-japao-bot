@@ -108,9 +108,16 @@
 
                             <fieldset class="produto-grupo">
                                 <legend>Dimensões e frete</legend>
-                                <p class="produto-ajuda">Meça uma unidade já embalada para o envio.</p>
+                                <div class="guia-embalagem">
+                                    <img src="/admin/medidas-embalagem.svg" alt="Altura na vertical, largura no lado menor da base e comprimento no lado maior.">
+                                    <div>
+                                        <strong>Como medir para o frete</strong>
+                                        <p>Pese uma unidade com a caixa e a proteção. Se a balança marcar 0,250 kg, digite <b>250</b>.</p>
+                                        <p>Meça a caixa fechada por fora, em centímetros inteiros. O comprimento é o lado maior da base.</p>
+                                    </div>
+                                </div>
                                 <div class="produto-campos">
-                                    <label>Peso embalado (kg) <input name="pesoKg" type="number" min="0.001" max="1000" step="0.001"></label>
+                                    <label>Peso embalado (g) <input name="pesoGramas" type="number" inputmode="numeric" min="1" max="1000000" step="1" placeholder="Ex. 250"></label>
                                     <label>Altura (cm) <input name="alturaCm" type="number" min="1" max="1000" step="1"></label>
                                     <label>Largura (cm) <input name="larguraCm" type="number" min="1" max="1000" step="1"></label>
                                     <label>Comprimento (cm) <input name="comprimentoCm" type="number" min="1" max="1000" step="1"></label>
@@ -667,9 +674,16 @@
 
                 <fieldset class="produto-grupo">
                     <legend>Dimensões e frete</legend>
-                    <p class="produto-ajuda">Meça uma unidade já embalada para o envio.</p>
+                    <div class="guia-embalagem">
+                        <img src="/admin/medidas-embalagem.svg" alt="Altura na vertical, largura no lado menor da base e comprimento no lado maior.">
+                        <div>
+                            <strong>Como medir para o frete</strong>
+                            <p>Pese uma unidade com a caixa e a proteção. Se a balança marcar 0,250 kg, digite <b>250</b>.</p>
+                            <p>Meça a caixa fechada por fora, em centímetros inteiros. O comprimento é o lado maior da base.</p>
+                        </div>
+                    </div>
                     <div class="produto-campos">
-                        <label>Peso embalado (kg) <input name="pesoKg" type="number" min="0.001" max="1000" step="0.001"></label>
+                        <label>Peso embalado (g) <input name="pesoGramas" type="number" inputmode="numeric" min="1" max="1000000" step="1" placeholder="Ex. 250"></label>
                         <label>Altura (cm) <input name="alturaCm" type="number" min="1" max="1000" step="1"></label>
                         <label>Largura (cm) <input name="larguraCm" type="number" min="1" max="1000" step="1"></label>
                         <label>Comprimento (cm) <input name="comprimentoCm" type="number" min="1" max="1000" step="1"></label>

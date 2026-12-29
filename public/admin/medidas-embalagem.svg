@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 164">
+  <title>Medidas externas da embalagem</title>
+  <g stroke="#846446" stroke-width="1.5" stroke-linejoin="round">
+    <path fill="#f4ddba" d="M67 42 127 12 255 36 195 66Z"/>
+    <path fill="#e6bb85" d="M67 42 195 66V130L67 106Z"/>
+    <path fill="#c69562" d="M195 66 255 36V100L195 130Z"/>
+  </g>
+  <path fill="#fff4dc" opacity=".9" d="M92 29.5 220 53.5 230 48.5 102 24.5Z M220 53.5 230 48.5V69L220 74Z"/>
+  <path fill="#fffaf2" d="M82 63 117 69.5V90L82 83.5Z"/>
+  <path stroke="#846446" stroke-width="2" d="m88 70 22 4m-22 2 14 2.6"/>
+  <g stroke="#a51f27" stroke-width="1.6" fill="none" stroke-linecap="round">
+    <path d="M55 43V106m-4-63h8m-8 63h8"/>
+    <path d="M66 117 193 141m-126-28-2 8m129 16-2 8"/>
+    <path d="M202 140 262 110m-62 26 4 8m56-38 4 8"/>
+  </g>
+  <g fill="#802028" font-family="Arial,sans-serif" font-weight="bold" font-size="15" text-anchor="middle">
+    <text x="26" y="79">Altura</text>
+    <text transform="translate(126 149) rotate(10.6)">Comprimento</text>
+    <text transform="translate(243 143) rotate(-26.6)">Largura</text>
+  </g>
+</svg>

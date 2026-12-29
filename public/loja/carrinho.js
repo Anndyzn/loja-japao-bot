@@ -246,6 +246,7 @@ function restaurarRascunho(restaurarCotacao = true) {
     atualizarResumoEndereco();
     if (typeof rascunho.observacao === "string") checkoutForm.elements.observacao.value = rascunho.observacao;
 
+    if (itemSemEntrega()) return;
     const cotacao = rascunho.cotacao;
     if (restaurarCotacao && cotacao?.chave === chaveDaCotacao() && Array.isArray(cotacao.opcoes)) {
         const validas = cotacao.opcoes.filter(opcao => opcao?.expiraEm > Date.now());
@@ -381,7 +382,17 @@ function etapaIndice(etapa) {
     return ORDEM_ETAPAS.indexOf(etapa);
 }
 
+function itemSemEntrega() {
+    return Array.from(carrinho.values()).find(item => item.produto.medidasEnvioPendentes?.length > 0);
+}
+
 function validarCarrinho() {
+    const pendente = itemSemEntrega();
+    if (pendente) {
+        definirEtapa("resumo");
+        setFeedback("Entrega indisponível para " + pendente.produto.nome + ". Remova o item para continuar.", "error");
+        return false;
+    }
     if (carrinho.size > 0) {
         return true;
     }
@@ -541,7 +552,21 @@ function criarLinhaCarrinho(item) {
     detalhe.className = "cart-item-detail";
     detalhe.textContent = `${formatarMoeda(produto.preco)} cada`;
 
+    const semEntrega = produto.medidasEnvioPendentes?.length > 0;
     info.append(titulo, detalhe);
+    if (semEntrega) {
+        const remover = document.createElement("button");
+        remover.type = "button";
+        remover.className = "ghost-button";
+        remover.textContent = "Remover item";
+        remover.setAttribute("aria-label", "Remover " + produto.nome);
+        remover.addEventListener("click", () => {
+            alterarQuantidade(produto.id, 0);
+            setFeedback("");
+        });
+        detalhe.textContent = quantidade + " un. · Entrega indisponível";
+        info.append(remover);
+    }
 
     const controles = document.createElement("div");
     controles.className = "quantity-controls";
@@ -570,6 +595,7 @@ function criarLinhaCarrinho(item) {
     subtotal.className = "cart-subtotal";
     subtotal.textContent = formatarMoeda(Number(produto.preco) * quantidade);
 
+    if (semEntrega) controles.classList.toggle("hidden", true);
     linha.append(imagemBox, info, controles, subtotal);
 
     return linha;
@@ -587,12 +613,14 @@ function renderizarCarrinho() {
     }
 
     const vazio = itens.length === 0;
+    botaoAvancar.disabled = Boolean(itemSemEntrega());
     botaoAvancar.hidden = clearCartButton.hidden = vazio;
     botaoAvancar.textContent = contaClienteAtual ? "Continuar para entrega" : "Entrar ou criar conta";
     document.querySelector("#empty-cart-link").hidden = !vazio;
     const dica = document.querySelector("#cart-hint");
     dica.hidden = vazio;
-    dica.textContent = contaClienteAtual ? "O frete será calculado na próxima etapa." :
+    dica.textContent = botaoAvancar.disabled ? "Remova os itens com entrega indisponível para continuar." :
+        contaClienteAtual ? "O frete será calculado na próxima etapa." :
         "Entre para calcular o frete. Seus produtos ficam guardados no carrinho.";
 
     atualizarTotais();
@@ -791,7 +819,7 @@ try {
         restaurarRascunho();
         if (location.hash === "#entrega" && contaClienteAtual) {
             history.replaceState(history.state, "", location.pathname + location.search);
-            if (carrinho.size && etapaAtual === "resumo") definirEtapa("entrega");
+            if (carrinho.size && !itemSemEntrega() && etapaAtual === "resumo") definirEtapa("entrega");
         }
     }
     checkoutInicializado = true;

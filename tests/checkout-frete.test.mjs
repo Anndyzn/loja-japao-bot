@@ -394,3 +394,26 @@ test('retorno do login abre a entrega e permite comparar fretes sem seleção au
     await l.selecionar('rapido');
     assert.match(l.el('#frete-total').textContent, /45,00/);
 });
+
+test('produto sem medidas impede retomar entrega e pode ser removido sem perder os outros itens', async () => {
+    const outro = { ...produto, id: 2, nome: 'Outro', medidasEnvioPendentes: [] };
+    const storage = new Map([['lojaJapaoCarrinho', JSON.stringify([
+        {produto, quantidade: 2}, {produto: outro, quantidade: 1}
+    ])]]);
+    const tela = await loja(undefined, {
+        storage, hash: '#entrega',
+        produtos: [{ ...produto, medidasEnvioPendentes: ['alturaCm'] }, outro]
+    });
+    const avancar = tela.el('[data-next-step="entrega"]');
+    assert.equal(tela.api.etapa(), 'resumo');
+    assert.equal(avancar.disabled, true);
+    assert.equal(tela.api.podeIrParaEtapa('entrega'), false);
+    await tela.calcular();
+    assert.equal(tela.calls.length, 0);
+    const info = tela.el('#cart-items').children[0].children[1];
+    assert.match(info.children[1].textContent, /Entrega indisponível/);
+    await info.children[2].emit('click');
+    assert.equal(avancar.disabled, false);
+    assert.equal(tela.api.podeIrParaEtapa('entrega'), true);
+    assert.deepEqual(JSON.parse(storage.get('lojaJapaoCarrinho')).map(i => i.produto.id), [2]);
+});

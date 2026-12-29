@@ -128,6 +128,10 @@ function produtoEhInternacional(produto) {
     return produto.tipoEnvio === "internacional_direto";
 }
 
+function entregaIndisponivel(produto) {
+    return !produtoEhInternacional(produto) && produto.estoque > 0 && produto.medidasEnvioPendentes?.length > 0;
+}
+
 function sincronizarCarrinhoComProdutos() {
     let mudou = false;
 
@@ -142,7 +146,8 @@ function sincronizarCarrinhoComProdutos() {
 
         const quantidade = Math.min(item.quantidade, produtoAtualizado.estoque);
 
-        if (quantidade !== item.quantidade || item.produto.preco !== produtoAtualizado.preco) {
+        if (quantidade !== item.quantidade || item.produto.preco !== produtoAtualizado.preco ||
+            entregaIndisponivel(item.produto) !== entregaIndisponivel(produtoAtualizado)) {
             carrinho.set(produtoId, {
                 produto: produtoAtualizado,
                 quantidade
@@ -159,6 +164,7 @@ function sincronizarCarrinhoComProdutos() {
 }
 
 function adicionarAoCarrinho(produto, quantidade) {
+    if (entregaIndisponivel(produto)) return false;
     const quantidadeAtual = obterQuantidadeNoCarrinho(produto.id);
     const novaQuantidade = quantidadeAtual + quantidade;
 
@@ -272,16 +278,17 @@ function renderizarDetalhe(produto) {
     detailPrice.textContent = formatarMoeda(produto.preco);
     detailDescription.textContent = produto.descricao?.trim() || "A loja ainda não adicionou uma descrição. Se precisar de detalhes, fale com o atendimento.";
     const internacional = produtoEhInternacional(produto);
+    const semEntrega = entregaIndisponivel(produto);
     const disponivel = Math.max(0, produto.estoque - obterQuantidadeNoCarrinho(produto.id));
     detailStock.textContent = internacional ? "Enviado direto do Japão. Valor final sob cotação." :
+        semEntrega ? "Entrega temporariamente indisponível para este produto." :
         disponivel > 0 ? `${disponivel} disponíveis para adicionar` : "Indisponível para adicionar";
-    detailPurchase.classList.toggle("hidden", internacional);
+    detailPurchase.classList.toggle("hidden", internacional || semEntrega);
     detailQuote.classList.toggle("hidden", !internacional);
     detailQuote.href = urlCotacao(produto);
     detailQuantity.max = String(Math.max(1, disponivel));
     detailQuantity.value = "1";
-    detailQuantity.disabled = disponivel === 0;
-    detailAdd.disabled = disponivel === 0;
+    detailQuantity.disabled = detailAdd.disabled = semEntrega || disponivel === 0;
     const mesmaCategoria = produtos.filter(item => item.id !== produto.id && item.categoria === produto.categoria);
     const relacionados = mesmaCategoria.length ? mesmaCategoria : produtos.filter(item => item.id !== produto.id);
     document.querySelector("#related-title").textContent = mesmaCategoria.length ? "Produtos relacionados" : "Outros produtos da loja";
@@ -358,6 +365,7 @@ function criarItemCarrinhoRapido(item) {
     detalhe.className = "cart-item-detail";
     detalhe.textContent = `${quantidade} x ${formatarMoeda(produto.preco)}`;
 
+    if (entregaIndisponivel(produto)) detalhe.textContent += " · Entrega indisponível";
     info.append(nome, detalhe);
 
     const controles = document.createElement("div");
@@ -376,7 +384,7 @@ function criarItemCarrinhoRapido(item) {
     aumentar.type = "button";
     aumentar.className = "ghost-button square-button";
     aumentar.textContent = "+";
-    aumentar.disabled = quantidade >= produto.estoque;
+    aumentar.disabled = entregaIndisponivel(produto) || quantidade >= produto.estoque;
     aumentar.addEventListener("click", () => alterarQuantidade(produto.id, quantidade + 1));
 
     controles.append(diminuir, total, aumentar);
@@ -414,7 +422,8 @@ function criarCardProduto(produto) {
     const quantidadeNoCarrinho = obterQuantidadeNoCarrinho(produto.id);
     const internacional = produtoEhInternacional(produto);
     const estoqueDisponivel = internacional ? 0 : produto.estoque - quantidadeNoCarrinho;
-    const disabled = estoqueDisponivel <= 0;
+    const semEntrega = entregaIndisponivel(produto);
+    const disabled = semEntrega || estoqueDisponivel <= 0;
 
     const info = document.createElement("div");
     info.className = "product-meta";
@@ -452,7 +461,8 @@ function criarCardProduto(produto) {
     const estoque = document.createElement("p");
     estoque.className = "product-stock";
     estoque.textContent = internacional ? "Envio direto do Japão" : `${estoqueDisponivel} em estoque`;
-    if (!internacional && disabled && quantidadeNoCarrinho === 0) estoque.textContent = "Indisponível";
+    if (semEntrega) estoque.textContent = "Entrega indisponível";
+    else if (!internacional && disabled && quantidadeNoCarrinho === 0) estoque.textContent = "Indisponível";
 
     if (produto.categoria) {
         const categoria = document.createElement("p");
@@ -524,7 +534,12 @@ function criarCardProduto(produto) {
     detalhes.href = urlProduto(produto);
     detalhes.textContent = "Ver detalhes";
     detalhes.addEventListener("click", evento => abrirProduto(produto, evento));
-    actions.append(input, button, detalhes);
+    if (semEntrega) {
+        actions.classList.add("product-actions-single");
+        actions.append(detalhes);
+    } else {
+        actions.append(input, button, detalhes);
+    }
     card.append(media, info, actions);
 
     return card;

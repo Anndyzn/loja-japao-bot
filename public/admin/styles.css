@@ -415,6 +415,34 @@ p {
     line-height: 1.45;
 }
 
+.guia-embalagem {
+    display: grid;
+    grid-template-columns: minmax(220px, 32%) 1fr;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 16px;
+    margin-bottom: 12px;
+    border-radius: 8px;
+    background: var(--bg);
+    font-size: 0.9rem;
+    line-height: 1.45;
+}
+
+.guia-embalagem img {
+    width: 100%;
+    max-width: 288px;
+    justify-self: center;
+}
+
+.guia-embalagem p {
+    margin: 5px 0 0;
+    color: #56534e;
+}
+
+@media (max-width: 680px) {
+    .guia-embalagem { grid-template-columns: 1fr; }
+}
+
 .produto-ajuda {
     margin-bottom: 8px;
     color: var(--muted);

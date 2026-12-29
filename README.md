@@ -1390,10 +1390,11 @@ As contas e credenciais de sandbox e producao sao separadas. Gere o token no
 painel em Integracoes > Permissoes de Acesso. Guarde-o somente no servidor.
 Reinicie o backend depois de mudar o .env. Nunca envie o token pelo chat ou Git.
 
-No admin, edite cada produto e informe peso embalado por unidade em kg (ex. 0.250)
-e altura, largura e comprimento em cm inteiros. Use medidas reais, incluindo a
-embalagem. Produtos antigos continuam editaveis sem medidas, mas nao podem
-ser cotados ate completar esses campos.
+No admin, informe o peso de uma unidade com a embalagem de envio em gramas
+inteiras e as dimensões externas em centímetros inteiros. Por exemplo, para
+0,250 kg digite 250. O admin converte o peso para kg ao enviar à API.
+Produtos sem peso ou dimensões podem ser salvos, mas o frete só pode ser
+cotado após preencher os quatro campos.
 
 ### Fluxo e teste manual
 
