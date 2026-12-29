@@ -373,6 +373,28 @@ para a checagem do Render. Use contas e pedidos de teste nesta etapa.
 2. **Fotos.** Em `hk-nippon-store-privada` → **Disk**, confira a data do último snapshot. O Render cria um por dia e mantém cada um por sete dias. A restauração do snapshot substitui o disco inteiro e perde as alterações posteriores à data escolhida. [Documentação de snapshots do Render](https://render.com/docs/disks#disk-snapshots)
 3. **Cópia fora do Render.** Guarde a exportação do banco e uma cópia de `/var/data/uploads` na mesma pasta datada e privada. Faça as duas cópias no mesmo período, de preferência sem cadastrar produtos ou trocar fotos. Use essa rotina antes de mudanças importantes e também durante a operação da loja. [Transferência de arquivos do disco](https://render.com/docs/disks#scp)
 
+#### Cópia pelo terminal
+
+Depois de baixar a exportação do banco, execute na raiz do projeto com o mesmo usuário do computador que cadastrou a chave SSH.
+
+```powershell
+npm run backup:render
+```
+
+O comando usa o arquivo `.dir.tar.gz` modificado mais recentemente em Downloads. Confira o nome exibido, principalmente se houver exportações antigas. Ele valida o gzip e a estrutura do banco `hk_nippon_store_db`, compara a cópia com o original e baixa `/var/data/uploads` usando o OpenSSH. Se solicitado, digite a frase secreta da chave no terminal. Nunca grave essa senha no projeto.
+
+Configure `RENDER_SSH` no `.env` local com o trecho `usuario@servidor` de **Connect → SSH** ou informe quando o comando pedir. Para outra pasta de downloads, defina `RENDER_DOWNLOADS`. São necessários Node, tar e scp com suporte a SFTP. O backup local via Docker continua disponível em `npm run backup`.
+
+Cada execução cria uma pasta nova em `backups/` com data UTC. Só guarde como concluída a pasta sem o sufixo `.incompleto`. Ela contém `banco.dir.tar.gz`, `uploads/` e `manifesto.json`. Se a cópia falhar ou não vier nenhuma foto, corrija o problema e rode novamente. Para conferir a integridade depois, substitua o caminho pelo exibido ao final.
+
+```powershell
+npm run backup:verificar -- "backups/render-NOME-DA-PASTA"
+```
+
+A verificação compara os arquivos com os hashes registrados. Para confirmar a recuperação, faça também o ensaio de restauração descrito abaixo.
+
+#### Alternativa manual
+
 Para baixar as fotos, [cadastre sua chave SSH pública no Render](https://render.com/docs/ssh#ssh-setup). Em **Connect** → **SSH** do serviço, copie o trecho `usuario@servidor` do comando exibido. No PowerShell, a partir da sua pasta privada de backups, rode:
 
 ```powershell

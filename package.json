@@ -23,6 +23,7 @@
     "db:studio": "prisma studio --config prisma7.config.ts",
     "test:checkout": "node --test tests/checkout-frete.test.mjs",
     "backup": "node scripts/backup.mjs",
+    "backup:render": "node scripts/backup-render.mjs",
     "backup:verificar": "node scripts/backup.mjs --verificar",
     "verificar:mercadopago": "node scripts/verificar-mercado-pago.mjs",
     "tunel:mercadopago": "node scripts/tunel-mercado-pago.mjs"

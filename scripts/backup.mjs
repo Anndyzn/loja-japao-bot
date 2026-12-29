@@ -61,10 +61,11 @@ export async function assinatura(arquivo) {
 export async function verificarBackup(pasta) {
     const arquivos = await listarArquivos(pasta);
     const manifesto = JSON.parse(await readFile(path.join(pasta, 'manifesto.json'), 'utf8'));
-    if (manifesto.formato !== 1 || !Array.isArray(manifesto.arquivos)) throw new Error('Manifesto de backup invalido.');
+    if (![1, 2].includes(manifesto.formato) || !Array.isArray(manifesto.arquivos)) throw new Error('Manifesto de backup invalido.');
+    const banco = manifesto.formato === 2 ? 'banco.dir.tar.gz' : 'banco.dump';
     const esperados = manifesto.arquivos.map(item => item.caminho);
-    if (!esperados.includes('banco.dump') || new Set(esperados).size !== esperados.length ||
-        esperados.some(nome => typeof nome !== 'string' || (nome !== 'banco.dump' && !nome.startsWith('uploads/')) ||
+    if (!esperados.includes(banco) || manifesto.quantidadeUploads !== esperados.length - 1 || new Set(esperados).size !== esperados.length ||
+        esperados.some(nome => typeof nome !== 'string' || (nome !== banco && !nome.startsWith('uploads/')) ||
             nome.split('/').some(parte => !parte || parte === '.' || parte === '..' || parte.includes('\\') || parte.includes(':')))) {
         throw new Error('Lista de arquivos do backup invalida.');
     }
