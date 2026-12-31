@@ -15,12 +15,13 @@ let contaClienteAtual = null;
 let tentativaCheckout = null;
 async function carregarContaCheckout() {
     contaClienteAtual = await obterContaCliente();
-    document.querySelector(".checkout-conta").hidden = !contaClienteAtual;
-    const aviso = document.querySelector("#checkout-conta-aviso");
-    aviso.textContent = contaClienteAtual ? "Comprando como " + contaClienteAtual.cliente.nome : "Entre ou crie sua conta para finalizar. Seus produtos continuam no carrinho.";
     const linkConta = document.querySelector("#checkout-conta-link");
-    linkConta.textContent = contaClienteAtual ? "Minha conta" : "Entrar ou criar conta";
-    linkConta.href = contaClienteAtual ? "/loja/conta" : "/loja/conta?voltar=carrinho";
+    linkConta.hidden = !contaClienteAtual;
+    if (contaClienteAtual) {
+        const nome = (contaClienteAtual.cliente.nome ?? "").trim().split(/\s+/)[0];
+        linkConta.textContent = nome || "Minha conta";
+        linkConta.setAttribute("aria-label", "Minha conta · " + contaClienteAtual.cliente.nome);
+    }
     salvarEnderecoButton.hidden = !contaClienteAtual;
     if (contaClienteAtual) {
         tentativaCheckout = criarTentativaCheckout(contaClienteAtual.cliente.id, apiFetch);
@@ -39,7 +40,6 @@ async function carregarContaCheckout() {
 const checkoutForm = document.querySelector("#checkout-form");
 const cartItems = document.querySelector("#cart-items");
 const cartTotal = document.querySelector("#cart-total");
-const checkoutTotal = document.querySelector("#checkout-total");
 const paymentTotal = document.querySelector("#payment-total");
 const paymentEntrega = document.querySelector("#payment-entrega");
 const calcularFreteButton = document.querySelector("#calcular-frete");
@@ -477,8 +477,8 @@ function contatoEntrega(id, telefone, mensagem) {
 
 function prazoFrete(frete) {
     if (frete.ambiente === "local") return frete.servicoId === "retirada"
-        ? "Combine o horário pelo WhatsApp antes de ir à loja."
-        : "Taxa pelo raio estimado do CEP. Horário a combinar.";
+        ? "Agende pelo WhatsApp."
+        : "Raio estimado pelo CEP. Horário a combinar.";
     return frete.prazoDias + (frete.prazoDias === 1 ? " dia útil" : " dias úteis");
 }
 
@@ -512,7 +512,6 @@ function atualizarTotais() {
     cartTotal.textContent = formatarMoeda(calcularTotal());
     document.querySelector("#frete-subtotal").textContent = formatarMoeda(subtotal);
     document.querySelector("#frete-valor").textContent = frete ? formatarMoeda(frete.valor) : "A calcular";
-    checkoutTotal.textContent = frete ? formatarMoeda(subtotal + frete.valor) : formatarMoeda(subtotal) + " + frete";
     const total = frete ? formatarMoeda(subtotal + frete.valor) : "Selecione a entrega";
     document.querySelector("#frete-total").textContent = total;
     paymentTotal.textContent = total;
@@ -568,6 +567,7 @@ function criarLinhaCarrinho(item) {
     detalhe.textContent = `${formatarMoeda(produto.preco)} cada`;
 
     const semEntrega = !produto.entregaLocal && produto.medidasEnvioPendentes?.length > 0;
+    detalhe.hidden = quantidade === 1 && !semEntrega;
     info.append(titulo, detalhe);
     if (semEntrega) {
         const remover = document.createElement("button");
@@ -635,14 +635,13 @@ function renderizarCarrinho() {
     const dica = document.querySelector("#cart-hint");
     dica.hidden = vazio;
     dica.textContent = botaoAvancar.disabled ? "Remova os itens com entrega indisponível para continuar." :
-        contaClienteAtual ? "O frete será calculado na próxima etapa." :
+        contaClienteAtual ? "Escolha como receber na próxima etapa." :
         "Entre para calcular o frete. Seus produtos ficam guardados no carrinho.";
 
     atualizarTotais();
 }
 
 function renderizarPedidoCriado(pedido) {
-    checkoutTotal.textContent = formatarMoeda(pedido.total);
     paymentTotal.textContent = formatarMoeda(pedido.total);
     orderNumber.textContent = `Pedido #${pedido.id}`;
     const status = pedido.envioPausadoPorCancelamento ? "Cancelamento em análise" :
@@ -707,7 +706,7 @@ function exibirOpcoesFrete(opcoes, subtotal, selecionada) {
         radio.value = frete.token;
         radio.checked = frete.token === selecionada;
         const servico = document.createElement("span");
-        servico.textContent = frete.transportadora + " · " + frete.servico;
+        servico.textContent = frete.ambiente === "local" ? frete.servico : frete.transportadora + " · " + frete.servico;
         const prazo = document.createElement("small");
         prazo.textContent = prazoFrete(frete)
             + (frete.ambiente === "sandbox" ? " (simulação)" : "");
@@ -717,14 +716,14 @@ function exibirOpcoesFrete(opcoes, subtotal, selecionada) {
         return opcao;
     }));
     listaFretes.hidden = false;
-    calcularFreteButton.textContent = "Recalcular frete";
+    calcularFreteButton.textContent = "Recalcular";
     const retirada = opcoes.find(opcao => opcao.servicoId === "retirada");
     const consultar = retirada && opcoes.length === 1;
     freteFeedback.textContent = consultar
         ? retirada.motivoConsulta === "fora_do_raio"
             ? "Este CEP fica além de 10 km. Consulte a entrega pelo WhatsApp ou escolha a retirada gratuita."
             : "Não foi possível calcular a distância. Tente novamente, consulte a entrega pelo WhatsApp ou escolha a retirada gratuita."
-        : retirada ? "Entrega por raio aproximado do CEP ou retirada agendada."
+        : retirada ? ""
         : "Escolha uma opção. O prazo começa após a postagem.";
     contatoEntrega("#consultar-entrega", consultar ? retirada.whatsapp : null,
         "Olá! Gostaria de consultar a entrega para o CEP " + cepInput.value + ".");

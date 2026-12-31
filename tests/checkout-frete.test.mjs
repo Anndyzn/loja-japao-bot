@@ -101,7 +101,8 @@ test('exige escolha, soma o valor cotado e invalida ao alterar CEP ou quantidade
     await l.calcular(); await l.selecionar('cotacao');
     l.api.alterarQuantidade(1, 3);
     assert.equal(l.el('#frete-opcoes').hidden, true);
-    assert.match(l.el('#checkout-total').textContent, /30,00.*frete/);
+    assert.match(l.el('#cart-total').textContent, /30,00/);
+    assert.equal(l.el('#frete-valor').textContent, 'A calcular');
 });
 
 test('resposta atrasada de uma cotacao anterior nao substitui a atual', async () => {
