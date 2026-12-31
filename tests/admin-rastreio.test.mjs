@@ -109,3 +109,13 @@ test('salvamento em andamento bloqueia envio e repeticao; falha libera campos se
     assert.equal(t.campo('codigoRastreio').value, 'NOVO'); assert.equal(t.campo('codigoRastreio').disabled, false);
     assert.equal(t.botao('Marcar como enviado').disabled, true); assert.match(t.texto(), /Falha na rede/);
 });
+
+test('WhatsApp do admin diferencia saída local, retirada agendada e envio tradicional', () => {
+    const escopo = { URL, appNome: 'Loja teste', window: { location: { origin: 'https://loja.test' } } };
+    vm.runInNewContext(source.slice(source.indexOf('function obterNomeContatoPedido('), source.indexOf('function aguardarLiberacaoLogin(')), escopo);
+    const pedido = { id: 3, status: 'enviado', freteAmbiente: 'local', freteServicoId: 'retirada' };
+    assert.match(escopo.montarMensagemWhatsAppPedido(pedido), /pronto para retirada/);
+    assert.match(escopo.montarMensagemWhatsAppPedidoEtapa({ ...pedido, status:'pago' }, 'pagamento'), /retirada/);
+    assert.match(escopo.montarMensagemWhatsAppPedido({ ...pedido, freteServicoId: 'entrega-local' }), /saiu para entrega/);
+    assert.match(escopo.montarMensagemWhatsAppPedido({ id: 4, status:'enviado' }), /foi enviado/);
+});

@@ -60,7 +60,7 @@ export async function meusPedidos(req: Request, res: Response) {
     const [total, dados] = await Promise.all([
         prisma.pedido.count({ where }),
         prisma.pedido.findMany({ where, orderBy: { id: "desc" }, skip: (pagina - 1) * 20, take: 20,
-            select: { id: true, criadoEm: true, total: true, status: true,
+            select: { id: true, criadoEm: true, total: true, status: true, freteServicoId: true,
                 solicitacoesPosVenda: { where: { tipo: "cancelamento", status: { not: "encerrada" } }, select: { id: true }, take: 1 },
                 pagamentos: { where: filtroPixManualReembolsado, select: { id: true }, take: 1 } } })
     ]);

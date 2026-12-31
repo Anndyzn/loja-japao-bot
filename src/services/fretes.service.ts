@@ -20,7 +20,7 @@ function produtosCotacao(itens: ItemFrete[]) {
 }
 function resumoCotacao(itens: ItemFrete[], cep: string) {
     return createHash("sha256").update(JSON.stringify({
-        local: env.ENTREGA_LOCAL, ponto: env.ORIGEM_FIXA, origem: env.FRETE_CEP_ORIGEM, destino: normalizarCep(cep),
+        local: env.ENTREGA_LOCAL ? "awesomeapi-v1" : false, ponto: env.ORIGEM_FIXA, origem: env.FRETE_CEP_ORIGEM, destino: normalizarCep(cep),
         ambiente: env.MELHOR_ENVIO_AMBIENTE, produtos: produtosCotacao(itens)
     })).digest("hex");
 }

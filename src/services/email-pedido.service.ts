@@ -24,6 +24,9 @@ function mensagemEtapa(pedido: Pick<Pedido, "status" | "total" | "codigoRastreio
         case "pendente":
             return ["Pedido recebido", "Seu pedido de " + total + " foi registrado. Consulte o pagamento e o prazo no acompanhamento. Se já pagou, aguarde a confirmação da loja."];
         case "pago":
+            if (pedido.freteAmbiente === "local" && pedido.freteServicoId === "retirada") {
+                return ["Pagamento confirmado", "Confirmamos o pagamento de " + total + ". Avisaremos quando o pedido estiver pronto para retirada. Combine o horário pelo WhatsApp antes de ir à loja."];
+            }
             return ["Pagamento confirmado", "Confirmamos o pagamento de " + total + ". Avisaremos quando seu pedido for enviado."];
         case "enviado":
             if (pedido.freteAmbiente === "local") return pedido.freteServicoId === "retirada"

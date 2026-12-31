@@ -438,7 +438,7 @@ Para ensaiar a recuperação, extraia o arquivo do banco e restaure a pasta que 
 - Configurar `DATABASE_URL` apontando para o PostgreSQL de producao.
 - Configurar `APP_URL_PUBLICA` com HTTPS e o SMTP de recuperacao de senha.
 - Testar receber o e-mail de recuperacao e entrar com a nova senha.
-- Usar o ambiente e token de producao do Melhor Envio.
+- Para entrega local, conferir o CEP de origem, o WhatsApp e as taxas por raio. Para transportadora, usar o ambiente e token de produção do Melhor Envio.
 - Garantir que `UPLOADS_DIR` seja uma pasta persistente para fotos dos produtos.
 - Configurar `PIX_CHAVE` e `PIX_RECEBEDOR` para o checkout Pix.
 - Rodar `npm run verificar:deploy`.
@@ -448,7 +448,7 @@ Para ensaiar a recuperação, extraia o arquivo do banco e restaure a pasta que 
 - Confirmar `/health` retornando banco `ok`.
 - Testar login admin.
 - Fazer um pedido completo pela loja publica.
-- Conferir pedido no admin, pagamento, rastreio e acompanhamento publico.
+- Conferir pedido no admin, pagamento e acompanhamento. Para retirada e entrega local, testar as duas etapas sem rastreio. Para transportadoras, conferir o código de rastreio.
 - Testar uma solicitacao publica de produto.
 - Publicar com HTTPS.
 - Ter rotina de backup do banco e testar restauracao em um banco separado.
@@ -1356,9 +1356,12 @@ remove exclusivamente esse banco ao terminar. Nao utiliza dados da loja.
 ## Entrega local e retirada
 
 Configure `FRETE_MODO=local` e `LOJA_WHATSAPP` com DDD e sem +55 no ambiente desejado.
+No Render, defina ambos em Environment no serviço web e confira o CEP de origem antes de fazer o deploy.
+O arquivo .env do computador só vale localmente. Sem FRETE_MODO, o servidor usa Melhor Envio
+e a vitrine mostra “Entrega indisponível” para produtos nacionais sem medidas.
 A loja usa o CEP de origem configurado em `FRETE_CEP_ORIGEM`. Para fixar o ponto exato sem consultar o CEP da loja,
 preencha `FRETE_ORIGEM_COORDENADAS` com latitude e longitude separadas por vírgula, usando ponto decimal.
-A BrasilAPI fornece a localização aproximada do CEP de destino. O cálculo usa distância em linha reta, sem arredondar antes de definir a taxa.
+A AwesomeAPI fornece a localização aproximada por CEP. Sem logradouro ou se CEPs distintos de origem e destino retornarem o mesmo ponto, a loja oferece retirada ou consulta por WhatsApp. O cálculo usa distância em linha reta, sem arredondar antes de definir a taxa.
 
 - Até 2 km, R$ 10. Acima de 2 até 5 km, R$ 20. Acima de 5 até 10 km, R$ 30.
 - Acima de 10 km ou sem localização, o cliente consulta a loja pelo WhatsApp antes de fechar a entrega.
@@ -1827,7 +1830,7 @@ Referencias: [SMTP do Nodemailer](https://nodemailer.com/smtp) e [recuperacao de
 ### E-mails do pedido
 
 Com o SMTP configurado, a loja envia ao e-mail da conta um aviso quando registra o pedido,
-confirma o Pix manual, marca o envio com rastreio, recebe a confirmação de entrega do cliente
+confirma o Pix manual, marca a retirada disponível, a saída para entrega local ou o envio com rastreio, recebe a confirmação de entrega do cliente
 ou cancela o pedido. O cancelamento e a confirmação do reembolso são avisos separados.
 O link de acompanhamento exige login. Pedidos sem conta não usam o e-mail de entrega como alternativa.
 
@@ -1849,7 +1852,7 @@ antes de iniciar a nova versão local.
 
 O Prisma, cliente e adaptador PostgreSQL continuam na versao 7.10.0.
 Os comandos db:* usam o CLI instalado pelo package-lock.json. Overrides
-especificos atualizam deepmerge-ts para 8.0.2 e mysql2 para 3.24.6 na cadeia
+especificos atualizam deepmerge-ts para 8.0.2 e mysql2 para 3.27.0 na cadeia
 do Prisma, corrigindo alertas do npm audit sem migrar o ORM inteiro.
 Ao atualizar o Prisma, revisar esses overrides e repetir geracao do cliente,
 build e testes de consistencia. Nao usar npm audit fix --force sem revisar

@@ -4,6 +4,17 @@ import { test } from 'node:test';
 import vm from 'node:vm';
 
 const codigo = await readFile(new URL('../public/loja/app.js', import.meta.url), 'utf8');
+
+test('vitrine só exige medidas para envio nacional por transportadora', () => {
+    const trecho = codigo.slice(codigo.indexOf('function produtoEhInternacional('), codigo.indexOf('function sincronizarCarrinhoComProdutos('));
+    const indisponivel = vm.runInNewContext(trecho + '\nentregaIndisponivel');
+    const produto = { tipoEnvio: 'nacional', estoque: 1, medidasEnvioPendentes: ['pesoKg', 'alturaCm'] };
+    assert.equal(indisponivel(produto), true);
+    assert.equal(indisponivel({ ...produto, entregaLocal: true }), false);
+    assert.equal(indisponivel({ ...produto, medidasEnvioPendentes: [] }), false);
+    assert.equal(indisponivel({ ...produto, tipoEnvio: 'internacional_direto' }), false);
+});
+
 const funcoesDaGrade = codigo.slice(codigo.indexOf('function obterProdutosDaCategoria('), codigo.indexOf('async function carregarProdutos('));
 
 function montarVitrine(colunas) {

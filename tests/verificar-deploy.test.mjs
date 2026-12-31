@@ -106,3 +106,23 @@ test('segredos fracos e frete sandbox continuam bloqueando producao', async () =
     assert.match(r.saida, /\[erro\] ADMIN_PASSWORD/);
     assert.match(r.saida, /\[erro\] Frete em sandbox/);
 });
+
+test('entrega local dispensa transportadora e alerta sobre vendedor incompleto sem revelar dados', async () => {
+    const local = {
+        FRETE_MODO: 'local', LOJA_WHATSAPP: '11900000000', MELHOR_ENVIO_TOKEN: '',
+        MELHOR_ENVIO_CONTATO: '', MELHOR_ENVIO_AMBIENTE: 'sandbox',
+        LOJA_VENDEDOR_NOME_PUBLICO: 'Vendedor reservado', LOJA_VENDEDOR_DOCUMENTO_PUBLICO: '11144477735'
+    };
+    const parcial = await verificar(local);
+    assert.equal(parcial.codigo, 0, parcial.saida);
+    assert.match(parcial.saida, /aviso.*LOJA_VENDEDOR_ENDERECO_PUBLICO/);
+    const completo = await verificar({ ...local, LOJA_VENDEDOR_ENDERECO_PUBLICO: 'Endereço reservado' });
+    assert.equal(completo.codigo, 0, completo.saida);
+    assert.match(completo.saida, /Identificação do vendedor preenchida/);
+    assert.doesNotMatch(completo.saida, /reservado|11144477735|11900000000/);
+    for (const campo of ['FRETE_CEP_ORIGEM', 'LOJA_WHATSAPP']) {
+        const r = await verificar({ ...local, [campo]: '' });
+        assert.equal(r.codigo, 1, campo);
+        assert.match(r.saida, new RegExp('erro.*' + campo));
+    }
+});

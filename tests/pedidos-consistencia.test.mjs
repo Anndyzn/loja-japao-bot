@@ -145,6 +145,49 @@ test('avisos de pedido acompanham o Pix até a entrega sem duplicar mensagens', 
     assert.equal((await prisma.emailPedido.findFirstOrThrow({where:{pedidoId: semConta.id}})).estado, 'sem_destinatario');
 });
 
+test('avisos de retirada e entrega local acompanham o Pix sem instruções de transportadora', async t => {
+    const email = 'local@example.com';
+    const conta = await prisma.contaCliente.create({ data: { email, cliente: { create: {
+        nome: 'Teste local', telefone: '11955550321', endereco: 'Rua de teste', cep: '07100001',
+        numero: '1', bairro: 'Centro', cidade: 'Guarulhos', estado: 'SP'
+    } } } });
+    const anterior = { ...env };
+    t.after(() => Object.assign(env, anterior));
+    Object.assign(env, { ENTREGA_LOCAL: true, ORIGEM_FIXA: { latitude: -23, longitude: -46 }, LOJA_WHATSAPP: '11900000000' });
+    t.mock.method(globalThis, 'fetch', async () => Response.json({ cep: '07100001', address: 'Rua de teste', lat: -23.06, lng: -46 }));
+    const config = { host: 'smtp.example.com', port: 587, user: 'loja@example.com', password: 'teste',
+        remetente: 'loja@example.com', origem: 'https://loja.example' };
+    const mensagens = [];
+    t.mock.method(nodemailer, 'createTransport', () => ({ async sendMail(mensagem) {
+        mensagens.push(mensagem);
+        return { accepted: [email] };
+    } }));
+    const p = await produto();
+    const itens = [{ produtoId: p.id, quantidade: 1 }];
+    const { opcoes } = await cotarFrete('07100001', itens);
+    assert.deepEqual(opcoes.map(o => o.valor), [30, 0]);
+    for (const opcao of opcoes) {
+        const retirada = opcao.servicoId === 'retirada';
+        const { pedido } = await criarPedidoReal(conta.clienteId, itens, undefined, { freteToken: opcao.token });
+        await processarEmailsPedido(config);
+        await pagar(pedido.id, 'pix');
+        await processarEmailsPedido(config);
+        await status(pedido.id, 'enviado');
+        await processarEmailsPedido(config);
+        await confirmarRecebimento(pedido.id, conta.clienteId);
+        await processarEmailsPedido(config);
+        const avisos = mensagens.filter(m => m.to.address === email && m.subject.endsWith(' #' + pedido.id));
+        assert.deepEqual(avisos.map(m => m.subject.split(' — ')[0]), ['Pedido recebido', 'Pagamento confirmado',
+            retirada ? 'Pedido pronto para retirada' : 'Saiu para entrega', 'Entrega confirmada']);
+        assert.doesNotMatch(avisos[2].text, /rastreio|transportadora/i);
+        if (retirada) {
+            assert.match(avisos[1].text, /retirada/);
+            assert.doesNotMatch(avisos[1].text, /enviado/);
+            assert.match(avisos[2].text, /WhatsApp/);
+        }
+    }
+});
+
 test('seed de producao sem arquivo .env cria apenas o admin e preserva a senha ao repetir', async t => {
     const pastaSemEnv = await mkdtemp(join(tmpdir(), 'loja-seed-'));
     t.after(() => rmdir(pastaSemEnv));
@@ -1862,7 +1905,7 @@ test('raio da loja, retirada e entrega sem rastreio preservam estoque e preço c
     t.mock.method(globalThis, 'fetch', async url => {
         const cep = url.split('/').pop();
         if (cep === '99999999') throw Error('indisponível');
-        return Response.json({cep, location:{coordinates:{latitude:cep === cliente.cep ? '-23.03':'-24',longitude:'-46'}}});
+        return Response.json({cep, address: 'Rua teste', lat: cep === cliente.cep ? '-23.03' : '-24', lng: '-46'});
     });
     const p = await prisma.produto.create({data:{nome:'Local',preco:10,estoque:2,publicadoNaLoja:true}});
     const itens = [{produtoId:p.id,quantidade:1}];

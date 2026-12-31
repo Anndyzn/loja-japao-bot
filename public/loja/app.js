@@ -463,6 +463,7 @@ function criarCardProduto(produto) {
     estoque.textContent = internacional ? "Envio direto do Japão" : `${estoqueDisponivel} em estoque`;
     if (semEntrega) estoque.textContent = "Entrega indisponível";
     else if (!internacional && disabled && quantidadeNoCarrinho === 0) estoque.textContent = "Indisponível";
+    else if (produto.entregaLocal && !disabled) estoque.textContent += " · Retirada grátis";
 
     if (produto.categoria) {
         const categoria = document.createElement("p");

@@ -27,14 +27,13 @@ async function localizar(cep: string) {
     const anterior = cache.get(cep);
     if (anterior && anterior.ate > Date.now()) return anterior.local;
     try {
-        const resposta = await fetch("https://brasilapi.com.br/api/cep/v2/" + cep, {
+        const resposta = await fetch("https://cep.awesomeapi.com.br/json/" + cep, {
             signal: AbortSignal.timeout(5000)
         });
         if (!resposta.ok) return null;
         const dados = await resposta.json();
-        if (dados?.cep !== cep) return null;
-        const coord = dados.location?.coordinates;
-        const local = ponto(coord?.latitude, coord?.longitude);
+        if (dados?.cep !== cep || typeof dados.address !== "string" || !dados.address.trim()) return null;
+        const local = ponto(dados.lat, dados.lng);
         if (local) {
             if (cache.size >= 500) cache.delete(cache.keys().next().value!);
             cache.set(cep, { local, ate: Date.now() + 86400000 });
@@ -47,8 +46,11 @@ async function localizar(cep: string) {
 
 // Distância em linha reta sobre a superfície da Terra (Haversine).
 export async function distanciaLocal(origem: Ponto | null, cepOrigem: string, cepDestino: string) {
-    const [a, b] = await Promise.all([origem ?? localizar(cepOrigem), localizar(cepDestino)]);
+    const destino = localizar(cepDestino);
+    const [a, b] = await Promise.all([origem ?? (cepOrigem === cepDestino ? destino : localizar(cepOrigem)), destino]);
     if (!a || !b) return null;
+    // Um provedor pode devolver o centro da cidade para ruas diferentes.
+    if (cepOrigem !== cepDestino && a.latitude === b.latitude && a.longitude === b.longitude) return null;
     const rad = Math.PI / 180;
     const h = Math.sin((a.latitude - b.latitude) * rad / 2) ** 2 +
         Math.cos(a.latitude * rad) * Math.cos(b.latitude * rad) *

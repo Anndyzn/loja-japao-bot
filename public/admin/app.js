@@ -377,7 +377,13 @@ function obterNomeContatoPedido(pedido) {
     return pedido.enderecoEntrega?.nome ?? pedido.cliente?.nome ?? "";
 }
 
-function obterDescricaoStatusPedido(status) {
+function obterDescricaoStatusPedido(pedido) {
+    const { status } = pedido;
+    if (status === "enviado" && pedido.freteAmbiente === "local") {
+        return pedido.freteServicoId === "retirada"
+            ? "está pronto para retirada. Vamos combinar o horário por aqui"
+            : "saiu para entrega";
+    }
     const descricoes = {
         pendente: "foi recebido e aguarda pagamento",
         pago: "teve o pagamento confirmado e está em preparação",
@@ -416,7 +422,7 @@ function montarMensagemWhatsAppPedido(pedido) {
     const linkAcompanhamento = montarLinkAcompanhamentoPedido(pedido.id);
     const partes = [
         saudacao,
-        "Seu pedido #" + pedido.id + " na " + appNome + " " + obterDescricaoStatusPedido(pedido.status) + ".",
+        "Seu pedido #" + pedido.id + " na " + appNome + " " + obterDescricaoStatusPedido(pedido) + ".",
         "Acompanhe por aqui: " + linkAcompanhamento,
         "Entre na sua conta da loja para consultar este pedido."
     ];
@@ -453,7 +459,12 @@ function montarMensagemWhatsAppPedidoEtapa(pedido, etapa) {
         }
         texto += "\n\nDepois de pagar, aguarde a confirmação da loja.";
     } else if (etapa === "pagamento") {
-        texto = "O pagamento do pedido #" + pedido.id + " foi confirmado. Agora vamos preparar o envio.";
+        texto = "O pagamento do pedido #" + pedido.id + " foi confirmado.";
+        if (pedido.status === "pago") {
+            texto += pedido.freteServicoId === "retirada"
+                ? " Avisaremos quando estiver pronto para retirada."
+                : " Agora vamos preparar o envio.";
+        }
     } else if (etapa === "rastreio") {
         texto = "Seu pedido #" + pedido.id + " foi enviado.\n\nTransportadora: " +
             pedido.transportadora + "\nCódigo de rastreio: " + pedido.codigoRastreio;

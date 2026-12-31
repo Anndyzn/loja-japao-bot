@@ -43,7 +43,9 @@ async function listarPedidos() {
         const cabecalho = document.createElement("div"); cabecalho.className = "account-order-heading";
         const titulo = document.createElement("h3"); titulo.textContent = "Pedido #" + pedido.id;
         const status = document.createElement("span"); status.className = "order-status";
-        const estados = {pendente:"Aguardando pagamento", pago:"Em preparação", enviado:"Enviado", entregue:"Entregue", cancelado:"Cancelado"};
+        const envio = pedido.freteServicoId === "retirada" ? "Pronto para retirada"
+            : pedido.freteServicoId === "entrega-local" ? "Saiu para entrega" : "Enviado";
+        const estados = {pendente:"Aguardando pagamento", pago:"Em preparação", enviado:envio, entregue:"Entregue", cancelado:"Cancelado"};
         status.dataset.status = Object.hasOwn(estados, pedido.status) ? pedido.status : "outro";
         status.textContent = pedido.pixDevolvido ? "Pix devolvido" :
             pedido.cancelamentoEmAnalise ? "Cancelamento em análise" : estados[pedido.status] || "Em acompanhamento";

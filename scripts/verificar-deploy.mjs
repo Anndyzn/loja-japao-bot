@@ -348,6 +348,17 @@ function validarConfiguracaoPublicaLoja() {
     validarCorHex("LOJA_COR_PRINCIPAL_ESCURO");
 }
 
+function verificarVendedor() {
+    if (obterVariavel("NODE_ENV") !== "production") return;
+    const campos = ["LOJA_VENDEDOR_NOME_PUBLICO", "LOJA_VENDEDOR_DOCUMENTO_PUBLICO", "LOJA_VENDEDOR_ENDERECO_PUBLICO"];
+    const faltam = campos.filter(nome => !obterVariavel(nome));
+    if (faltam.length) {
+        avisos.push("O rodapé ficará sem identificação do vendedor. Antes de abrir as vendas, configure " + faltam.join(", "));
+    } else {
+        oks.push("Identificação do vendedor preenchida. Confira os dados no rodapé antes de abrir a loja.");
+    }
+}
+
 function validarContatoPublico() {
     const email = obterVariavel("LOJA_CONTATO_EMAIL");
     if (!email && obterVariavel("NODE_ENV") === "production") {
@@ -406,6 +417,7 @@ validarFrete();
 validarRecuperacaoSenha();
 validarConfiguracaoPublicaLoja();
 validarContatoPublico();
+verificarVendedor();
 validarBooleano("TRUST_PROXY");
 validarBooleano("LOG_REQUESTS");
 validarInteiroPositivo("PORT");
