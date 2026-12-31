@@ -861,7 +861,7 @@ test('contas de clientes e checkout autenticado via HTTP', async t => {
             assert.ok(!JSON.stringify(acompanhamento).includes(dadosPixTardio.pixDevolucaoId));
         });
 
-        await t.test('admin registra devolução após o envio e preserva rastreio, estoque e histórico', async () => {
+        for (const tipo of ['devolucao', 'cancelamento']) await t.test(tipo + ' após o envio preserva rastreio, estoque e histórico', async () => {
             const { id, p } = await fixture();
             const { pagamento } = await pagar(id, 'pix');
             await rastreio(id, 'Correios', 'TESTEREENVIO123');
@@ -876,8 +876,10 @@ test('contas de clientes e checkout autenticado via HTTP', async t => {
             assert.equal((await post(rota, dados)).status, 401);
             assert.equal((await devolver()).status, 409);
 
-            const { solicitacao } = await solicitarPosVenda(id, cliente.id, 'devolucao', 'Recebi e gostaria de devolver.');
-            await atualizarPosVenda(id, solicitacao.id, 'encerrada', 'Atendimento registrado. A devolução será conferida.');
+            const { solicitacao } = await solicitarPosVenda(id, cliente.id, tipo, 'Desisti da compra.');
+            if (tipo === 'devolucao') {
+                await atualizarPosVenda(id, solicitacao.id, 'encerrada', 'Atendimento registrado. A devolução será conferida.');
+            }
             const receitaAnterior = (await obterResumoDashboard()).pedidos.faturamentoConfirmado;
             assert.equal((await devolver({ ...dados, valor: '1,00' })).status, 409);
             const respostas = await Promise.all([devolver(), devolver()]);
@@ -898,6 +900,10 @@ test('contas de clientes e checkout autenticado via HTTP', async t => {
             assert.equal(acompanhamento.mensagem, 'Pix devolvido.');
             assert.equal(acompanhamento.rastreio.codigo, 'TESTEREENVIO123');
             assert.ok(!JSON.stringify(acompanhamento).includes(dados.pixDevolucaoId));
+            if (tipo === 'cancelamento') {
+                await atualizarPosVenda(id, solicitacao.id, 'encerrada', 'Devolução integral do Pix registrada.');
+                assert.equal((await devolver()).status, 200);
+            }
             await assert.rejects(solicitarPosVenda(id, cliente.id, 'devolucao', 'Outro pedido de devolução.'), /já foi devolvido/);
         });
 

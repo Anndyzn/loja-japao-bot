@@ -3604,7 +3604,9 @@ function renderizarDetalhesPedido(pedido, cliente, pagamentos, solicitacoesPosVe
     const [pagamento] = pagamentos;
     const temPixManualAprovado = !pedido.pagamentoMercadoPagoIniciado && pagamentos.length === 1 &&
         pagamento.metodo === "pix" && pagamento.status === "aprovado" && !pagamento.origemMercadoPago;
-    const devolucaoAposEnvio = ["enviado", "entregue"].includes(pedido.status) && solicitacoesPosVenda.some(item => item.tipo === "devolucao");
+    const devolucaoAposEnvio = ["enviado", "entregue"].includes(pedido.status) &&
+        solicitacoesPosVenda.some(item => item.tipo === "devolucao" ||
+            (item.tipo === "cancelamento" && (item.status !== "encerrada" || pixReembolsado)));
     const podeRegistrarDevolucaoPix = (pedido.status === "cancelado" && !pedido.pagamentoMercadoPagoIniciado && (!pagamento || temPixManualAprovado)) ||
         (devolucaoAposEnvio && temPixManualAprovado);
     const formularioDevolucao = podeRegistrarDevolucaoPix ? criarFormularioDevolucaoPix(pedido, pagamento) : null;

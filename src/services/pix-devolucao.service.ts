@@ -33,15 +33,21 @@ export async function registrarDevolucaoPix(
                     status: true,
                     pagamentos: true,
                     cobrancaMercadoPago: { select: { pedidoId: true } },
-                    solicitacoesPosVenda: { where: { tipo: "devolucao" }, select: { id: true }, take: 1 }
+                    solicitacoesPosVenda: {
+                        where: { tipo: { in: ["devolucao", "cancelamento"] } },
+                        select: { tipo: true, status: true }
+                    }
                 }
             });
             if (!pedido) throw new ErroDevolucaoPix("Pedido não encontrado.", 404);
-            const devolucaoAposEnvio = (pedido.status === "enviado" || pedido.status === "entregue") && pedido.solicitacoesPosVenda.length > 0;
-            if (pedido.status !== "cancelado" && !devolucaoAposEnvio) {
-                throw new ErroDevolucaoPix("Registre a devolução em um pedido cancelado ou enviado com solicitação de devolução.", 409);
-            }
             const [pagamento] = pedido.pagamentos;
+            // Um cancelamento encerrado antes do envio não autoriza um novo reembolso.
+            const devolucaoAposEnvio = (pedido.status === "enviado" || pedido.status === "entregue") &&
+                pedido.solicitacoesPosVenda.some(item => item.tipo === "devolucao" ||
+                    item.status !== "encerrada" || pagamento?.status === "reembolsado");
+            if (pedido.status !== "cancelado" && !devolucaoAposEnvio) {
+                throw new ErroDevolucaoPix("Após o envio, é preciso uma solicitação de devolução ou um cancelamento em aberto. Antes do envio, cancele o pedido primeiro.", 409);
+            }
             if (devolucaoAposEnvio && !pagamento) {
                 throw new ErroDevolucaoPix("Confira o pagamento original antes de registrar a devolução deste pedido enviado.", 409);
             }

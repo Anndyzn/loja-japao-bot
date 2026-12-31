@@ -1033,6 +1033,20 @@ p {
     line-height: 1.6;
 }
 
+.ajuda-contato { overflow-wrap: anywhere; }
+.ajuda-topico {
+    background: white;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 0 16px;
+}
+.ajuda-topico summary {
+    padding: 14px 0;
+    cursor: pointer;
+    font-weight: 700;
+}
+.ajuda-topico[open] summary { color: var(--accent-dark); }
+.ajuda-topico ul { padding-left: 20px; }
 .info-shell section + section {
     border-top: 1px solid var(--line);
     padding-top: 16px;
@@ -1784,6 +1798,14 @@ body:has(.cart-drawer.open) { overflow: hidden; }
     margin: 0;
     border-bottom: 1px solid var(--line);
 }
+#payment-items li {
+    display: grid;
+    grid-template-columns: 48px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px;
+}
+#payment-items .checkout-item-image { width: 48px; height: 48px; }
+#payment-items span { overflow-wrap: anywhere; }
 #payment-items strong { white-space: nowrap; }
 #payment-entrega { margin-top: 6px; color: var(--green); font-weight: 600; }
 .checkout-pagamento { padding-top: 14px; background: #faf7f2; }

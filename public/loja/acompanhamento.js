@@ -353,7 +353,7 @@ function renderizarPedido(pedido) {
     const indiceAtual = obterIndiceStatus(pedido.status);
     const pedidoCancelado = pedido.status === "cancelado";
     const solicitacoes = Array.isArray(pedido.solicitacoesPosVenda) ? pedido.solicitacoesPosVenda : [];
-    const cancelamentoEmAberto = !pedidoCancelado && !["enviado", "entregue"].includes(pedido.status) &&
+    const cancelamentoEmAberto = !pedidoCancelado && pedido.pagamento.status !== "reembolsado" &&
         solicitacoes.some(item => item.tipo === "cancelamento" && item.status !== "encerrada");
     const pagamentoReembolsado = pedido.pagamento.status === "reembolsado";
     const devolucaoEmAberto = ["enviado", "entregue"].includes(pedido.status) && !pagamentoReembolsado &&
@@ -481,7 +481,7 @@ function renderizarPedido(pedido) {
             orientacao.textContent = "O código de rastreio ainda não foi informado. Consulte novamente mais tarde.";
             envio.append(tituloEnvio, orientacao);
         }
-        if (pedido.status === "enviado" && !pagamentoReembolsado && !devolucaoEmAberto) {
+        if (pedido.status === "enviado" && !pagamentoReembolsado && !devolucaoEmAberto && !cancelamentoEmAberto) {
             const confirmar = document.createElement("button");
             confirmar.type = "button";
             confirmar.className = "hero-button";
@@ -502,7 +502,7 @@ function renderizarPedido(pedido) {
             });
             envio.append(confirmar, aviso);
         }
-        if (pedido.status === "entregue" || devolucaoEmAberto || pagamentoReembolsado) detalhes.append(envio);
+        if (pedido.status === "entregue" || devolucaoEmAberto || (pedido.status === "enviado" && cancelamentoEmAberto) || pagamentoReembolsado) detalhes.append(envio);
         else painelProximo = envio;
     }
 

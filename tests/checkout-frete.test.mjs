@@ -283,13 +283,27 @@ test('armazenamento bloqueado apos envio nao transforma pedido criado em falha n
     await l.finalizar();assert.equal(l.calls.filter(c=>c.path==='/checkout').length,1);
 });
 
+test('pagamento mostra a foto do item e usa iniciais em caso de erro', async () => {
+    const imagemUrl = '/uploads/produtos/exemplo.jpg';
+    const l = await loja(undefined, { produtos: [{ ...produto, imagemUrl }] });
+    preencherEntrega(l);
+    await l.calcular();
+    await l.selecionar('cotacao');
+    l.api.navegarEtapa('pagamento');
+    const foto = l.el('#payment-items').children[0].children[0];
+    assert.equal(foto.children[0].src, imagemUrl);
+    await foto.children[0].emit('error');
+    assert.equal(foto.textContent, 'PR');
+});
+
 test('revisão reflete a troca de endereço e os itens antes de criar o pedido', async () => {
     const l = await loja();
     preencherEntrega(l);
     await l.calcular();
     await l.selecionar('cotacao');
     l.api.navegarEtapa('pagamento');
-    const [nome, valor] = l.el('#payment-items').children[0].children;
+    const [foto, nome, valor] = l.el('#payment-items').children[0].children;
+    assert.equal(foto.textContent, 'PR');
     assert.equal(nome.textContent, '2 × Produto');
     assert.match(valor.textContent, /20,00/);
     assert.match(l.el('#payment-subtotal').textContent, /20,00/);

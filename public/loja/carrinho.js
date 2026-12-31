@@ -489,7 +489,7 @@ function atualizarRevisaoPedido() {
         nome.textContent = quantidade + " × " + produto.nome;
         const valor = document.createElement("strong");
         valor.textContent = formatarMoeda(Number(produto.preco) * quantidade);
-        linha.append(nome, valor);
+        linha.append(criarMiniaturaProduto(produto), nome, valor);
         return linha;
     });
     document.querySelector("#payment-items").replaceChildren(...itens);
@@ -539,22 +539,29 @@ function alterarQuantidade(produtoId, novaQuantidade) {
     renderizarCarrinho();
 }
 
+function criarMiniaturaProduto(produto) {
+    const caixa = document.createElement("div");
+    caixa.className = "checkout-item-image";
+    caixa.setAttribute("aria-hidden", "true");
+    const mostrarIniciais = () => { caixa.textContent = produto.nome.slice(0, 2).toUpperCase(); };
+    if (produto.imagemUrl) {
+        const imagem = document.createElement("img");
+        imagem.alt = "";
+        imagem.addEventListener("error", mostrarIniciais, { once: true });
+        imagem.src = produto.imagemUrl;
+        caixa.append(imagem);
+    } else {
+        mostrarIniciais();
+    }
+    return caixa;
+}
+
 function criarLinhaCarrinho(item) {
     const { produto, quantidade } = item;
     const linha = document.createElement("article");
     linha.className = "cart-item checkout-cart-item";
 
-    const imagemBox = document.createElement("div");
-    imagemBox.className = "checkout-item-image";
-
-    if (produto.imagemUrl) {
-        const imagem = document.createElement("img");
-        imagem.src = produto.imagemUrl;
-        imagem.alt = produto.nome;
-        imagemBox.append(imagem);
-    } else {
-        imagemBox.textContent = produto.nome.slice(0, 2).toUpperCase();
-    }
+    const imagemBox = criarMiniaturaProduto(produto);
 
     const info = document.createElement("div");
 

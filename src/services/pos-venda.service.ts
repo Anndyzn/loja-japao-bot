@@ -104,7 +104,7 @@ export async function conferirEstoqueDevolucao(pedidoId: number, itemId: number,
         const elegivel = await tx.pedido.findFirst({
             where: {
                 id: pedidoId, tipoEnvio: "nacional", status: { in: ["enviado", "entregue"] },
-                solicitacoesPosVenda: { some: { tipo: "devolucao" } },
+                solicitacoesPosVenda: { some: { tipo: { in: ["devolucao", "cancelamento"] } } },
                 pagamentos: { some: { ...filtroPixManualReembolsado, mercadoPagoId: null } }
             },
             select: { id: true }
