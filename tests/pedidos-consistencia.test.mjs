@@ -1912,6 +1912,7 @@ test('raio da loja, retirada e entrega sem rastreio preservam estoque e preço c
     for (const cep of ['99999999','20000000']) {
         const { opcoes } = await cotarFrete(cep,itens);
         assert.deepEqual(opcoes.map(o=>o.servicoId),['retirada']);
+        assert.equal(opcoes[0].motivoConsulta, cep === '99999999' ? 'sem_localizacao' : 'fora_do_raio');
     }
     const {opcoes} = await cotarFrete(cliente.cep,itens);
     assert.deepEqual(opcoes.map(o=>o.valor),[20,0]);

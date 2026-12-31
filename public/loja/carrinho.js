@@ -721,7 +721,9 @@ function exibirOpcoesFrete(opcoes, subtotal, selecionada) {
     const retirada = opcoes.find(opcao => opcao.servicoId === "retirada");
     const consultar = retirada && opcoes.length === 1;
     freteFeedback.textContent = consultar
-        ? "CEP fora do raio de 10 km ou sem localização. Consulte o valor antes de pagar ou escolha a retirada gratuita."
+        ? retirada.motivoConsulta === "fora_do_raio"
+            ? "Este CEP fica além de 10 km. Consulte a entrega pelo WhatsApp ou escolha a retirada gratuita."
+            : "Não foi possível calcular a distância. Tente novamente, consulte a entrega pelo WhatsApp ou escolha a retirada gratuita."
         : retirada ? "Entrega por raio aproximado do CEP ou retirada agendada."
         : "Escolha uma opção. O prazo começa após a postagem.";
     contatoEntrega("#consultar-entrega", consultar ? retirada.whatsapp : null,

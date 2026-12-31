@@ -1,3 +1,8 @@
+import guarulhos from "./ceps-guarulhos.json" with { type: "json" };
+
+// Medianas por CEP do CNEFE 2022 (IBGE). Critérios de agregação no README.
+const coordenadas: Record<string, number[]> = guarulhos;
+
 type Ponto = { latitude: number; longitude: number };
 
 export function taxaLocal(km: number) {
@@ -24,6 +29,8 @@ export function origemFixa(valor: string) {
 const cache = new Map<string, { local: Ponto; ate: number }>();
 async function localizar(cep: string) {
     if (!/^\d{8}$/.test(cep)) return null;
+    const localIbge = coordenadas[cep];
+    if (localIbge) return ponto(localIbge[0], localIbge[1]);
     const anterior = cache.get(cep);
     if (anterior && anterior.ate > Date.now()) return anterior.local;
     try {
@@ -46,8 +53,8 @@ async function localizar(cep: string) {
 
 // Distância em linha reta sobre a superfície da Terra (Haversine).
 export async function distanciaLocal(origem: Ponto | null, cepOrigem: string, cepDestino: string) {
-    const destino = localizar(cepDestino);
-    const [a, b] = await Promise.all([origem ?? (cepOrigem === cepDestino ? destino : localizar(cepOrigem)), destino]);
+    if (!origem && cepOrigem === cepDestino && /^\d{8}$/.test(cepOrigem)) return 0;
+    const [a, b] = await Promise.all([origem ?? localizar(cepOrigem), localizar(cepDestino)]);
     if (!a || !b) return null;
     // Um provedor pode devolver o centro da cidade para ruas diferentes.
     if (cepOrigem !== cepDestino && a.latitude === b.latitude && a.longitude === b.longitude) return null;

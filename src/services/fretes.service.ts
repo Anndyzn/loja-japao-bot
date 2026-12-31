@@ -20,7 +20,7 @@ function produtosCotacao(itens: ItemFrete[]) {
 }
 function resumoCotacao(itens: ItemFrete[], cep: string) {
     return createHash("sha256").update(JSON.stringify({
-        local: env.ENTREGA_LOCAL ? "awesomeapi-v1" : false, ponto: env.ORIGEM_FIXA, origem: env.FRETE_CEP_ORIGEM, destino: normalizarCep(cep),
+        local: env.ENTREGA_LOCAL ? "cep-local-v2" : false, ponto: env.ORIGEM_FIXA, origem: env.FRETE_CEP_ORIGEM, destino: normalizarCep(cep),
         ambiente: env.MELHOR_ENVIO_AMBIENTE, produtos: produtosCotacao(itens)
     })).digest("hex");
 }
@@ -95,13 +95,14 @@ export async function cotarFrete(cepEntrada: unknown, itensEntrada: unknown, per
     if (env.ENTREGA_LOCAL) {
         const cep = normalizarCep(cepEntrada);
         const km = await distanciaLocal(env.ORIGEM_FIXA, env.FRETE_CEP_ORIGEM, cep);
-        const valor = km === null ? null : taxaLocal(km);
+        const valorEntrega = km === null ? null : taxaLocal(km);
         const opcao = (servicoId: string, servico: string, valor: number) => ({
             ...assinarCotacaoFrete({ servicoId, servico, valor, transportadora: "Loja", prazoDias: null, ambiente: "local" }, itens, cep),
-            whatsapp: env.LOJA_WHATSAPP
+            whatsapp: env.LOJA_WHATSAPP,
+            ...(valorEntrega === null ? { motivoConsulta: km === null ? "sem_localizacao" : "fora_do_raio" } : {})
         });
         const opcoes = [opcao("retirada", "Retirada no local", 0)];
-        if (valor !== null) opcoes.unshift(opcao("entrega-local", "Entrega local", valor));
+        if (valorEntrega !== null) opcoes.unshift(opcao("entrega-local", "Entrega local", valorEntrega));
         return { subtotalProdutos, opcoes };
     }
     const url = env.MELHOR_ENVIO_AMBIENTE === "production" ? "https://melhorenvio.com.br" : "https://sandbox.melhorenvio.com.br";

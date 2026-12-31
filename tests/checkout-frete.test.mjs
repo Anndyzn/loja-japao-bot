@@ -426,6 +426,7 @@ test('retirada grátis sem medidas e consulta por WhatsApp sem cobrança automá
     });
     await tela.calcular();
     assert.equal(tela.el('#consultar-entrega').hidden, false);
+    assert.match(tela.el('#frete-feedback').textContent, /calcular a distância/);
     assert.ok(tela.el('#consultar-entrega').href.startsWith('https://wa.me/5511900000000?'));
     assert.equal(tela.api.podeIrParaEtapa('pagamento'), false);
     await tela.selecionar('cotacao');

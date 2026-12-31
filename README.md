@@ -1361,7 +1361,9 @@ O arquivo .env do computador só vale localmente. Sem FRETE_MODO, o servidor usa
 e a vitrine mostra “Entrega indisponível” para produtos nacionais sem medidas.
 A loja usa o CEP de origem configurado em `FRETE_CEP_ORIGEM`. Para fixar o ponto exato sem consultar o CEP da loja,
 preencha `FRETE_ORIGEM_COORDENADAS` com latitude e longitude separadas por vírgula, usando ponto decimal.
-A AwesomeAPI fornece a localização aproximada por CEP. Sem logradouro ou se CEPs distintos de origem e destino retornarem o mesmo ponto, a loja oferece retirada ou consulta por WhatsApp. O cálculo usa distância em linha reta, sem arredondar antes de definir a taxa.
+A loja consulta primeiro o índice local de Guarulhos, gerado a partir do [CNEFE 2022 do IBGE](https://ftp.ibge.gov.br/Cadastro_Nacional_de_Enderecos_para_Fins_Estatisticos/Censo_Demografico_2022/Arquivos_CNEFE/CSV/Municipio/35_SP/3518800_GUARULHOS.zip). Para cada CEP de oito dígitos com prefixo 070, 071 ou 072, foram considerados pontos distintos dentro dos limites de latitude (-23,6 a -23,2) e longitude (-46,7 a -46,2). O índice guarda a mediana de cada eixo com cinco casas decimais para CEPs com pelo menos cinco pontos e 90% deles a menos de 2,5 km da mediana. É uma estimativa, especialmente em ruas longas.
+
+Para CEPs ausentes do índice, a AwesomeAPI fornece a localização aproximada. Sem logradouro ou se CEPs distintos de origem e destino retornarem o mesmo ponto, a loja oferece retirada ou consulta por WhatsApp. O cálculo usa distância em linha reta, sem arredondar antes de definir a taxa.
 
 - Até 2 km, R$ 10. Acima de 2 até 5 km, R$ 20. Acima de 5 até 10 km, R$ 30.
 - Acima de 10 km ou sem localização, o cliente consulta a loja pelo WhatsApp antes de fechar a entrega.
