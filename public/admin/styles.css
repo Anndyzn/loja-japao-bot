@@ -804,6 +804,28 @@ tr:last-child td {
 .reposicao-item + p:empty { display: none; }
 
 .pedido-pos-venda-item textarea { width: 100%; min-height: 80px; }
+div.pedido-pos-venda-item { border-left: 4px solid var(--accent); gap: 12px; }
+details.pedido-pos-venda-item { display: block; }
+details.pedido-pos-venda-item[open] > * + * { margin-top: 10px; }
+.pos-venda-cabecalho { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+summary.pos-venda-cabecalho { cursor: pointer; }
+summary.pos-venda-cabecalho::after { content: "Ver histórico"; margin-left: auto; color: var(--accent-dark); }
+details[open] > summary.pos-venda-cabecalho::after { content: "Recolher"; }
+.pedido-pos-venda-item .pos-venda-motivo {
+    background: var(--bg);
+    border-radius: 8px;
+    padding: 12px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+.pos-venda-passo { line-height: 1.5; }
+.pos-venda-orientacao { display: grid; gap: 8px; }
+.pos-venda-orientacao button { justify-self: start; }
+.pos-venda-orientacao p, .pos-venda-fechamento p { font-size: .9rem; color: var(--muted); }
+.pos-venda-fechamento { border-top: 1px solid var(--line); }
+.pos-venda-fechamento summary { padding: 12px 0; color: var(--accent-dark); font-weight: 700; cursor: pointer; }
+.pos-venda-fechamento textarea { margin: 10px 0; }
+.pedido-pos-venda-item > p:empty { display: none; }
 
 .actions {
     display: flex;

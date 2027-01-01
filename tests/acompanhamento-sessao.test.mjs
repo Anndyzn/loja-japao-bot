@@ -84,6 +84,18 @@ test('pedido pendente com cancelamento em análise orienta a aguardar e oculta a
     renderizar({ ...pedido, solicitacoesPosVenda: [{ tipo: 'cancelamento', status: 'encerrada' }] });
     assert.equal(quadrosCriados, 1);
     assert.equal(trackingResult.children[2], quadroPagamento);
+
+    const devolucao = { tipo: 'devolucao', status: 'aberta' };
+    const entregue = { ...pedido, status: 'entregue', pagamento: {status: 'aprovado'}, solicitacoesPosVenda: [devolucao] };
+    const titulo = () => trackingResult.children[0].children[0].children[1].textContent;
+    renderizar(entregue);
+    assert.equal(titulo(), 'Devolução solicitada');
+    devolucao.status = 'em_atendimento';
+    renderizar(entregue);
+    assert.equal(titulo(), 'Devolução em atendimento');
+    devolucao.orientacao = 'Combine o horário com a loja.';
+    renderizar(entregue);
+    assert.match(trackingResult.children[2].children[0].textContent, /enviou uma orientação/);
 });
 
 test('Pix devolvido separa resposta encerrada da ajuda e mantém atendimento aberto em destaque', () => {

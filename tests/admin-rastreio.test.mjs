@@ -9,6 +9,8 @@ const proximaAcao = source.slice(source.indexOf('function tempoEsperaPagamento('
 class Elemento {
     children = []; events = {}; dataset = {}; textContent = ''; value = ''; disabled = false;
     constructor(tag) { this.tag = tag; }
+    get childElementCount() { return this.children.length; }
+    querySelectorAll(tag) { return elementos(this).filter(el => el.tag === tag); }
     append(...nodes) { this.children.push(...nodes); }
     replaceChildren(...nodes) { this.children = nodes; }
     setAttribute() {}
@@ -16,6 +18,43 @@ class Elemento {
     async emitir(name) { await this.events[name]?.({preventDefault() {}}); }
 }
 const elementos = node => [node, ...node.children.flatMap(elementos)];
+test('próxima ação distingue assunto e etapa do atendimento', () => {
+    const pedido = {posVendaPendente: true, tipoPosVenda: 'devolucao', statusPosVenda: 'aberta'};
+    assert.equal(tela(pedido).acao().texto, 'Atender devolução');
+    const emAtendimento = tela({...pedido, statusPosVenda: 'em_atendimento'}).acao();
+    assert.equal(emAtendimento.texto, 'Ver devolução');
+    assert.equal(emAtendimento.detalhe, 'Em atendimento');
+    const cancelamento = tela({...pedido, tipoPosVenda: 'cancelamento', envioPausadoPorCancelamento: true}).acao();
+    assert.equal(cancelamento.texto, 'Atender cancelamento');
+    assert.match(cancelamento.detalhe, /Envio pausado/);
+});
+
+test('iniciar e encerrar atendimento exigem confirmação antes do PATCH', async () => {
+    const trecho = source.slice(source.indexOf('function criarSecaoPosVendaPedido('), source.indexOf('function criarConferenciaEstoque('));
+    let confirmou = false;
+    const enviados = [];
+    const montar = vm.runInNewContext(trecho + '\ncriarSecaoPosVendaPedido', {
+        document: {createElement: tag => new Elemento(tag)}, window: {confirm: () => confirmou},
+        criarBotao: textContent => Object.assign(new Elemento('button'), {textContent}),
+        criarSecaoPedido: () => new Elemento('section'), criarStatusBadge: () => new Elemento('span'),
+        formatarData: String, criarOrientacaoPosVenda: () => new Elemento('div'),
+        apiFetch: async (_, req) => enviados.push(JSON.parse(req.body)), consultaPedidoAtual: 1,
+        carregarDetalhesPedidoNoModal: async () => {}, activeView: 'dashboard'
+    });
+    for (const status of ['aberta', 'em_atendimento']) {
+        const tela = montar({id:4, status:'entregue'}, [{id:5, tipo:'devolucao', status}]);
+        const inicio = status === 'aberta';
+        const acao = tela.querySelectorAll('button').find(b => b.textContent === (inicio ? 'Iniciar atendimento' : 'Encerrar atendimento'));
+        tela.querySelectorAll('textarea')[0].value = 'Atendimento concluído.';
+        confirmou = false;
+        await acao.emitir('click');
+        assert.equal(enviados.length, 0);
+        confirmou = true;
+        await acao.emitir('click');
+        assert.equal(enviados.pop().status, inicio ? 'em_atendimento' : 'encerrada');
+    }
+});
+
 const pedidoBase = {id: 17, status: 'pago', transportadora: null, codigoRastreio: null,
     freteTransportadora: 'Correios', freteServico: 'SEDEX', freteValor: 18.75, freteAmbiente: 'sandbox'};
 function tela(pedido = {}, api) {

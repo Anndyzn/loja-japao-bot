@@ -199,13 +199,17 @@ function criarProximaOrientacao(pedido, cancelamentoEmAberto, devolucaoEmAberto)
     const titulo = document.createElement("h3");
     titulo.textContent = "O que acontece agora?";
     const descricao = document.createElement("p");
-    if (cancelamentoEmAberto) {
-        titulo.textContent = "Aguardando a loja";
+    const atendimento = pedido.solicitacoesPosVenda?.find(item => item.status !== "encerrada");
+    if ((cancelamentoEmAberto || devolucaoEmAberto) && atendimento?.orientacao) {
+        titulo.textContent = "A loja enviou uma orientação";
+        descricao.textContent = "Confira a mensagem em Atendimento do pedido, logo abaixo.";
+    } else if (cancelamentoEmAberto) {
+        titulo.textContent = atendimento?.status === "em_atendimento" ? "A loja está analisando o cancelamento" : "Aguardando a loja";
         descricao.textContent = pedido.status === "pendente"
             ? "Aguarde a resposta da loja antes de pagar. Se já pagou, acompanhe a confirmação aqui."
-            : "A loja vai analisar seu pedido. Acompanhe a resposta aqui.";
+            : "Acompanhe a resposta em Atendimento do pedido, logo abaixo.";
     } else if (devolucaoEmAberto) {
-        titulo.textContent = "Devolução em análise";
+        titulo.textContent = atendimento?.status === "em_atendimento" ? "A loja está analisando a devolução" : "Aguardando a loja";
         descricao.textContent = "Acompanhe a resposta da loja na seção Atendimento do pedido.";
     } else if (pedido.devolucaoPixPendente) {
         descricao.textContent = "Acompanhe aqui a confirmação da devolução do Pix pela loja.";
@@ -353,6 +357,8 @@ function renderizarPedido(pedido) {
     const indiceAtual = obterIndiceStatus(pedido.status);
     const pedidoCancelado = pedido.status === "cancelado";
     const solicitacoes = Array.isArray(pedido.solicitacoesPosVenda) ? pedido.solicitacoesPosVenda : [];
+    const atendimento = solicitacoes.find(item => item.status !== "encerrada");
+    const emAtendimento = atendimento?.status === "em_atendimento";
     const cancelamentoEmAberto = !pedidoCancelado && pedido.pagamento.status !== "reembolsado" &&
         solicitacoes.some(item => item.tipo === "cancelamento" && item.status !== "encerrada");
     const pagamentoReembolsado = pedido.pagamento.status === "reembolsado";
@@ -368,8 +374,9 @@ function renderizarPedido(pedido) {
     const titulo = document.createElement("div");
     const numero = document.createElement("p"); numero.className = "eyebrow"; numero.textContent = "Pedido #" + pedido.pedidoId;
     const mensagem = document.createElement("h2");
-    mensagem.textContent = cancelamentoEmAberto ? "Cancelamento solicitado." :
-        devolucaoEmAberto ? "Devolução solicitada." : pedido.mensagem;
+    mensagem.textContent = pedido.mensagem;
+    if (cancelamentoEmAberto) mensagem.textContent = emAtendimento ? "Cancelamento em atendimento" : "Cancelamento solicitado";
+    if (devolucaoEmAberto) mensagem.textContent = emAtendimento ? "Devolução em atendimento" : "Devolução solicitada";
     mensagem.tabIndex = -1;
     const meta = document.createElement("p"); meta.className = "tracking-meta";
     meta.textContent = "Criado em " + formatarData(pedido.criadoEm) + " · " + pedido.cliente.nome;

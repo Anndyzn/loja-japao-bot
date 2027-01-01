@@ -347,9 +347,13 @@ test('cancelamento aberto pausa envio até encerrar e não movimenta estoque ou 
     await assert.rejects(solicitarPosVenda(id, cliente.id, 'devolucao', null), /antes do envio/);
 
     const { solicitacao } = await solicitarPosVenda(id, cliente.id, 'cancelamento', 'Solicitação de teste');
-    assert.equal((await obterPedidoPorId(id)).envioPausadoPorCancelamento, true);
+    const recebido = await obterPedidoPorId(id);
+    assert.equal(recebido.envioPausadoPorCancelamento, true);
+    assert.equal(recebido.tipoPosVenda, 'cancelamento');
+    assert.equal(recebido.statusPosVenda, 'aberta');
     assert.match((await status(id, 'enviado')).mensagemErro, /Envio pausado/);
     await atualizarPosVenda(id, solicitacao.id, 'em_atendimento', null);
+    assert.equal((await obterPedidoPorId(id)).statusPosVenda, 'em_atendimento');
     assert.match((await status(id, 'enviado')).mensagemErro, /Envio pausado/);
     const pausado = await estado(id);
     assert.equal(pausado.status, 'pago');

@@ -80,6 +80,8 @@ export type PedidoResposta = {
     pixManualReembolsado?: boolean;
     devolucaoPixPendente?: boolean;
     posVendaPendente?: boolean;
+    tipoPosVenda?: string;
+    statusPosVenda?: string;
     envioPausadoPorCancelamento?: boolean;
     observacao?: string;
     enderecoEntrega?: EnderecoEntregaResposta;
@@ -106,7 +108,7 @@ type PedidoComItens = {
     cobrancaMercadoPago?: { revisao: boolean } | null;
     _count?: { pagamentos: number };
     pagamentos?: Array<{ id: number }>;
-    solicitacoesPosVenda?: Array<{ tipo: string }>;
+    solicitacoesPosVenda?: Array<{ tipo: string; status: string }>;
     observacao: string | null;
     entregaCpf: string | null;
     entregaNome: string | null;
@@ -281,6 +283,10 @@ function formatarPedido(pedido: PedidoComItens): PedidoResposta {
         } : {}),
         ...(pedido.solicitacoesPosVenda !== undefined ? {
             posVendaPendente: pedido.solicitacoesPosVenda.length > 0,
+            ...(pedido.solicitacoesPosVenda[0] ? {
+                tipoPosVenda: pedido.solicitacoesPosVenda[0].tipo,
+                statusPosVenda: pedido.solicitacoesPosVenda[0].status
+            } : {}),
             envioPausadoPorCancelamento: envioPausadoPorCancelamento(pedido)
         } : {}),
         transportadora: pedido.transportadora,
@@ -396,7 +402,7 @@ const includeItensPedido = {
     },
     solicitacoesPosVenda: {
         where: { status: { not: "encerrada" } },
-        select: { tipo: true }
+        select: { tipo: true, status: true }
     },
     itens: {
         orderBy: {

@@ -19,7 +19,7 @@ export async function obterResumoDashboard() {
     ] };
     const incluirClientePedido = {
         cobrancaMercadoPago: { select: { revisao: true } },
-        solicitacoesPosVenda: { where: { status: { not: "encerrada" } }, select: { id: true }, take: 1 },
+        solicitacoesPosVenda: { where: { status: { not: "encerrada" } }, select: { id: true, tipo: true, status: true }, take: 1 },
         pagamentos: selecionarPixManualAprovado,
         cliente: {
             select: { id: true, nome: true, telefone: true }
@@ -208,6 +208,8 @@ export async function obterResumoDashboard() {
                 pagamentoMercadoPagoIniciado: pedido.cobrancaMercadoPago !== null,
                 pagamentoMercadoPagoEmRevisao: pedido.cobrancaMercadoPago?.revisao ?? false,
                 posVendaPendente: pedido.solicitacoesPosVenda.length > 0,
+                tipoPosVenda: pedido.solicitacoesPosVenda[0]?.tipo,
+                statusPosVenda: pedido.solicitacoesPosVenda[0]?.status,
                 devolucaoPixPendente: pedido.status === "cancelado" && pedido.cobrancaMercadoPago === null && pedido.pagamentos.length > 0,
                 transportadora: pedido.transportadora,
                 freteAmbiente: pedido.freteAmbiente,

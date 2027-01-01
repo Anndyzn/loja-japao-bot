@@ -3208,6 +3208,7 @@ function criarEstadoEmailPedido(email, assunto) {
 
 function criarOrientacaoPosVenda(pedidoId, item) {
     const painel = document.createElement("div");
+    painel.className = "pos-venda-orientacao";
     const rotulo = document.createElement("label");
     rotulo.textContent = "Orientação para o cliente";
     const campo = document.createElement("textarea");
@@ -3247,29 +3248,45 @@ function criarOrientacaoPosVenda(pedidoId, item) {
 }
 
 function criarSecaoPosVendaPedido(pedido, solicitacoes) {
-    const secao = criarSecaoPedido("Cancelamento e devolução");
-    const aviso = document.createElement("p");
-    aviso.textContent = ["enviado", "entregue"].includes(pedido.status)
-        ? "Registre a resposta ao cliente antes de encerrar o atendimento. Se devolver o Pix, registre a devolução na aba Pagamento após a confirmação no banco."
-        : "Registre a resposta ao cliente antes de encerrar o atendimento. Para cancelar um pedido pago por Pix manual e registrar a devolução, abra a aba Pagamento.";
-    secao.append(aviso);
-    if (!solicitacoes.length) {
-        const vazio = document.createElement("p");
-        vazio.textContent = "Nenhuma solicitacao recebida.";
-        secao.append(vazio);
-    }
-    const tipos = { cancelamento: "Cancelamento", devolucao: "Devolucao", problema: "Problema com o produto" };
+    const secao = criarSecaoPedido("Atendimento do pedido");
+    const tipos = { cancelamento: "Cancelamento", devolucao: "Devolução", problema: "Problema com o pedido" };
     const estados = { aberta: "Recebida", em_atendimento: "Em atendimento", encerrada: "Encerrada" };
-    for (const item of solicitacoes) {
-        const bloco = document.createElement("div");
+    for (const item of [...solicitacoes].sort((a, b) => Number(a.status === "encerrada") - Number(b.status === "encerrada"))) {
+        const encerrada = item.status === "encerrada";
+        const bloco = document.createElement(encerrada ? "details" : "div");
         bloco.className = "pedido-pos-venda-item";
+        const cabecalho = document.createElement(encerrada ? "summary" : "div");
+        cabecalho.className = "pos-venda-cabecalho";
         const titulo = document.createElement("strong");
-        titulo.textContent = "#" + item.id + " - " + (tipos[item.tipo] || item.tipo) + " - " + (estados[item.status] || item.status);
+        titulo.textContent = (tipos[item.tipo] || item.tipo) + " #" + item.id;
+        cabecalho.append(titulo, criarStatusBadge(encerrada ? "ok" : "pendente", estados[item.status] || item.status));
         const data = document.createElement("small");
-        data.textContent = formatarData(item.criadoEm);
+        data.textContent = "Solicitação recebida em " + formatarData(item.criadoEm);
         const mensagem = document.createElement("p");
-        mensagem.textContent = item.descricao || "Cliente nao informou detalhes.";
-        bloco.append(titulo, data, mensagem);
+        mensagem.className = "pos-venda-motivo";
+        mensagem.textContent = item.descricao ? "Mensagem do cliente — " + item.descricao : "Cliente não informou o motivo.";
+        bloco.append(cabecalho, data, mensagem);
+        if (!encerrada) {
+            const passo = document.createElement("p");
+            passo.className = "pos-venda-passo";
+            if (item.status === "aberta") {
+                passo.textContent = "Inicie para avisar no acompanhamento que a loja está analisando o caso. O pedido e o pagamento continuam como estão.";
+            } else if (pedido.pixManualReembolsado) {
+                passo.textContent = "Pix devolvido. Confira o estoque se o produto voltou e registre a resposta final.";
+            } else if (item.tipo === "problema") {
+                passo.textContent = "Oriente o cliente sobre a solução. Encerre quando o problema estiver resolvido.";
+            } else if (pedido.status === "pendente") {
+                passo.textContent = "Confira o extrato antes de cancelar o pedido. Encerrar o atendimento mantém o pedido como está.";
+            } else if (pedido.pagamentoMercadoPagoIniciado) {
+                passo.textContent = "Confira a transação no Mercado Pago antes de encerrar.";
+            } else if (pedido.status === "pago") {
+                passo.textContent = "Para aceitar o cancelamento, abra Pagamento e cancele o pedido. Depois de devolver o Pix pelo banco, registre o reembolso.";
+            } else {
+                passo.textContent = pedido.status === "cancelado" ? "Confira o reembolso na aba Pagamento." :
+                    "Combine o retorno do produto. Registre o Pix na aba Pagamento após a devolução pelo banco. Confira o estoque quando o item voltar.";
+            }
+            bloco.append(passo);
+        }
         if (item.status === "em_atendimento") bloco.append(criarOrientacaoPosVenda(pedido.id, item));
         if (item.status === "encerrada" && item.orientacao) {
             const anterior = document.createElement("p");
@@ -3289,7 +3306,7 @@ function criarSecaoPosVendaPedido(pedido, solicitacoes) {
             feedback.setAttribute("role", "status");
             async function atualizar(status, resolucao) {
                 try {
-                    acoes.querySelectorAll("button").forEach(botao => { botao.disabled = true; });
+                    bloco.querySelectorAll("button").forEach(botao => { botao.disabled = true; });
                     feedback.textContent = "Salvando...";
                     await apiFetch("/pedidos/" + pedido.id + "/pos-venda/" + item.id, {
                         method: "PATCH", body: JSON.stringify({ status, ...(resolucao ? { resolucao } : {}) })
@@ -3298,14 +3315,25 @@ function criarSecaoPosVendaPedido(pedido, solicitacoes) {
                     if (activeView === "pedidos") await carregarPedidos();
                 } catch (erro) {
                     feedback.textContent = erro.message;
-                    acoes.querySelectorAll("button").forEach(botao => { botao.disabled = false; });
+                    bloco.querySelectorAll("button").forEach(botao => { botao.disabled = false; });
                 }
             }
             if (item.status === "aberta") {
-                const atender = criarBotao("Marcar em atendimento");
-                atender.addEventListener("click", () => atualizar("em_atendimento"));
+                const atender = criarBotao("Iniciar atendimento");
+                atender.addEventListener("click", () => {
+                    if (window.confirm("Iniciar atendimento de " + titulo.textContent + " no pedido #" + pedido.id +
+                        "?\n\nO cliente verá “Em atendimento” no site. O pedido, o pagamento e o estoque permanecem como estão.")) {
+                        atualizar("em_atendimento");
+                    }
+                });
                 acoes.append(atender);
             }
+            const fechamento = document.createElement("details");
+            fechamento.className = "pos-venda-fechamento";
+            const resumo = document.createElement("summary");
+            resumo.textContent = "Resolver e encerrar atendimento";
+            const instrucao = document.createElement("p");
+            instrucao.textContent = "A resposta final fica no histórico do cliente. Encerrar não cancela o pedido, não movimenta dinheiro nem altera o estoque.";
             const resolucao = document.createElement("textarea");
             resolucao.placeholder = "Descreva a solução final (mínimo de 10 caracteres).";
             resolucao.setAttribute("aria-label", "Resposta final para encerrar o atendimento");
@@ -3313,8 +3341,18 @@ function criarSecaoPosVendaPedido(pedido, solicitacoes) {
             resolucao.rows = 3;
             const encerrar = criarBotao(item.tipo === "cancelamento" && pedido.status === "pago" && pedido.envioPausadoPorCancelamento
                 ? "Encerrar e liberar envio" : "Encerrar atendimento");
-            encerrar.addEventListener("click", () => atualizar("encerrada", resolucao.value.trim()));
-            acoes.append(encerrar);
+            encerrar.addEventListener("click", () => {
+                const texto = resolucao.value.trim();
+                if (texto.length < 10) {
+                    feedback.textContent = "Escreva uma resposta final com pelo menos 10 caracteres.";
+                    resolucao.focus();
+                    return;
+                }
+                const efeito = pedido.envioPausadoPorCancelamento ? " O envio será liberado." : "";
+                if (window.confirm("Encerrar " + titulo.textContent + " do pedido #" + pedido.id + "?" + efeito +
+                    "\n\nResposta visível ao cliente:\n" + texto)) atualizar("encerrada", texto);
+            });
+            fechamento.append(resumo, instrucao, resolucao, encerrar);
             if (item.tipo === "cancelamento" && pedido.status === "pago" && pedido.pagamentoMercadoPagoIniciado &&
                 !pedido.pagamentoMercadoPagoEmRevisao) {
                 const reembolsar = criarBotao("Preparar reembolso de TESTE");
@@ -3342,7 +3380,8 @@ function criarSecaoPosVendaPedido(pedido, solicitacoes) {
                 });
                 acoes.append(reembolsar);
             }
-            bloco.append(resolucao, acoes, feedback);
+            if (acoes.childElementCount) bloco.append(acoes);
+            bloco.append(fechamento, feedback);
         }
         secao.append(bloco);
     }
@@ -3701,7 +3740,9 @@ function renderizarDetalhesPedido(pedido, cliente, pagamentos, solicitacoesPosVe
     if (devolucaoAposEnvio && pixReembolsado && pedido.tipoEnvio === "nacional") {
         secoesGerais.push(criarConferenciaEstoque(pedido));
     }
-    if (secaoPosVenda) secoesGerais.push(secaoPosVenda);
+    const atendimento = solicitacoesPosVenda.find(item => item.status !== "encerrada");
+    if (atendimento) secoesGerais.unshift(secaoPosVenda);
+    else if (secaoPosVenda) secoesGerais.push(secaoPosVenda);
 
     const abas = criarAbasPedido([
         { id: "visao-geral", titulo: "Visão geral", conteudo: secoesGerais },
@@ -3712,7 +3753,13 @@ function renderizarDetalhesPedido(pedido, cliente, pagamentos, solicitacoesPosVe
     ], abaPedidoAtual, id => { abaPedidoAtual = id; });
 
     let atalho;
-    if (formularioDevolucao && pagamento) {
+    if (atendimento?.status === "aberta") {
+        atalho = criarBotao("Ver solicitação");
+        atalho.addEventListener("click", () => {
+            abas.selecionar("visao-geral");
+            focarSecaoPedidoModal(secaoPosVenda);
+        });
+    } else if (formularioDevolucao && pagamento) {
         atalho = criarBotao("Registrar devolução");
         atalho.addEventListener("click", () => {
             abas.selecionar("pagamento");
@@ -3853,6 +3900,12 @@ function obterProximaAcaoPedido(pedido) {
     if (pedido.devolucaoPixPendente) {
         return { texto: "Devolução do Pix pendente", detalhe: "Abra Pagamento para registrar a devolução.", status: "pendente", prioridade: "pix" };
     }
+    if (pedido.posVendaPendente && pedido.tipoPosVenda) {
+        const assunto = { cancelamento: "cancelamento", devolucao: "devolução", problema: "problema" }[pedido.tipoPosVenda] || "solicitação";
+        const iniciou = pedido.statusPosVenda === "em_atendimento";
+        const detalhe = (iniciou ? "Em atendimento" : "Nova solicitação") + (pedido.envioPausadoPorCancelamento ? " · Envio pausado" : "");
+        return { texto: (iniciou ? "Ver " : "Atender ") + assunto, detalhe, status: "pendente", prioridade: "pix" };
+    }
     if (pedido.envioPausadoPorCancelamento) {
         return { texto: "Envio pausado", detalhe: "Atenda ao pedido de cancelamento antes de postar.", status: "pendente", prioridade: "pix" };
     }
@@ -3945,6 +3998,11 @@ function criarCelulaProximaAcaoPedido(pedido) {
     const badge = criarStatusBadge(proximaAcao.status, proximaAcao.texto);
 
     wrapper.append(badge);
+    if (pedido.posVendaPendente && pedido.tipoPosVenda && !pedido.devolucaoPixPendente) {
+        const etapa = document.createElement("small");
+        etapa.textContent = proximaAcao.detalhe;
+        wrapper.append(etapa);
+    }
     if (pedido.status === "pendente" && !pedido.posVendaPendente) {
         const espera = document.createElement("small");
         espera.textContent = tempoEsperaPagamento(pedido);
