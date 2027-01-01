@@ -145,7 +145,7 @@ test('avisos de pedido acompanham o Pix até a entrega sem duplicar mensagens', 
     assert.equal((await prisma.emailPedido.findFirstOrThrow({where:{pedidoId: semConta.id}})).estado, 'sem_destinatario');
 });
 
-test('avisos de retirada e entrega local acompanham o Pix sem instruções de transportadora', async t => {
+test('retirada e entrega local com Pix, avisos, reembolso integral e reposição única', async t => {
     const email = 'local@example.com';
     const conta = await prisma.contaCliente.create({ data: { email, cliente: { create: {
         nome: 'Teste local', telefone: '11955550321', endereco: 'Rua de teste', cep: '07100001',
@@ -168,9 +168,11 @@ test('avisos de retirada e entrega local acompanham o Pix sem instruções de tr
     assert.deepEqual(opcoes.map(o => o.valor), [30, 0]);
     for (const opcao of opcoes) {
         const retirada = opcao.servicoId === 'retirada';
+        const saldoInicial = await estoque(p);
         const { pedido } = await criarPedidoReal(conta.clienteId, itens, undefined, { freteToken: opcao.token });
         await processarEmailsPedido(config);
-        await pagar(pedido.id, 'pix');
+        const { pagamento } = await pagar(pedido.id, 'pix');
+        assert.equal(Number(pagamento.valor), 10 + opcao.valor);
         await processarEmailsPedido(config);
         await status(pedido.id, 'enviado');
         await processarEmailsPedido(config);
@@ -185,6 +187,34 @@ test('avisos de retirada e entrega local acompanham o Pix sem instruções de tr
             assert.doesNotMatch(avisos[1].text, /enviado/);
             assert.match(avisos[2].text, /WhatsApp/);
         }
+
+        const { solicitacao } = await solicitarPosVenda(pedido.id, conta.clienteId, 'devolucao', null);
+        await processarEmailsPedido(config);
+        await atualizarPosVenda(pedido.id, solicitacao.id, 'em_atendimento');
+        const dadosPix = {
+            pixEndToEndId: pagamento.pixEndToEndId,
+            pixDevolucaoId: 'D' + idPixTeste().slice(1),
+            valor: pagamento.valor.toFixed(2)
+        };
+        if (!retirada) {
+            await assert.rejects(registrarDevolucaoPix(pedido.id, { ...dadosPix, valor: '10.00' }), { status: 409 });
+        }
+        await registrarDevolucaoPix(pedido.id, dadosPix);
+        await processarEmailsPedido(config);
+        await registrarDevolucaoPix(pedido.id, dadosPix);
+        await processarEmailsPedido(config);
+        const posVenda = mensagens.filter(m => m.subject.endsWith(' #' + pedido.id)).slice(4);
+        assert.deepEqual(posVenda.map(m => m.subject.split(' — ')[0]), ['Solicitação recebida', 'Pix devolvido']);
+        assert.ok(posVenda.every(m => m.to.address === email));
+        assert.ok(posVenda[1].text.includes(dadosPix.valor.replace('.', ',')));
+        await atualizarPosVenda(pedido.id, solicitacao.id, 'encerrada', 'Devolução integral realizada.');
+        const { acompanhamento } = await obterAcompanhamentoPedido(pedido.id, conta.clienteId);
+        assert.equal(acompanhamento.mensagem, 'Pix devolvido.');
+        assert.equal(await estoque(p), saldoInicial - 1);
+        const [item] = (await obterPedidoPorId(pedido.id)).itens;
+        await conferirEstoqueDevolucao(pedido.id, item.itemId, 1);
+        await conferirEstoqueDevolucao(pedido.id, item.itemId, 1);
+        assert.equal(await estoque(p), saldoInicial);
     }
 });
 
