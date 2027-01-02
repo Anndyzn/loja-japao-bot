@@ -1361,13 +1361,13 @@ test('contas de clientes e checkout autenticado via HTTP', async t => {
                 const criado=await post('/checkout',await compra(p),cookie,{headers:{'Idempotency-Key':chave}});
                 assert.equal(criado.status,201);
                 const {id,criadoEm,pixPrazo}=criado.body;
-                assert.equal(Date.parse(pixPrazo.pagarAte)-Date.parse(criadoEm),24*60*60*1000);
+                assert.equal(Date.parse(pixPrazo.pagarAte)-Date.parse(criadoEm),2*60*60*1000);
                 assert.equal(pixPrazo.vencido,false);
                 assert.equal(criado.body.pix.chave,'chave-pix-ficticia');
                 const antes=await request('/pedidos/'+id+'/acompanhamento',{cookie});
                 assert.deepEqual(antes.body.pixPrazo,pixPrazo);
 
-                await prisma.pedido.update({where:{id},data:{criadoEm:new Date(Date.now()-25*60*60*1000)}});
+                await prisma.pedido.update({where:{id},data:{criadoEm:new Date(Date.now()-121*60*1000)}});
                 const expirado=await request('/pedidos/'+id+'/acompanhamento',{cookie});
                 const recuperado=await request('/checkout/'+chave,{cookie});
                 for(const resposta of [expirado,recuperado]) {

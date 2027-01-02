@@ -682,7 +682,8 @@ function obterTipoAcaoPedido(pedido) {
 function obterPrioridadeAcaoPedido(pedido) {
     if (pedido.posVendaPendente || pedido.devolucaoPixPendente) return 0;
     if (pedido.status === "pendente") {
-        return Date.now() - new Date(pedido.criadoEm).getTime() >= 86400000 ? 1 : 4;
+        const revisar = pedido.pixPrazo?.vencido ?? (Date.now() - new Date(pedido.criadoEm).getTime() >= 86400000);
+        return revisar ? 1 : 4;
     }
 
     if (pedido.status === "pago" && pedido.freteAmbiente !== "local" && (!pedido.transportadora || !pedido.codigoRastreio)) {

@@ -1,7 +1,7 @@
 import { env } from "../config/env.js";
 import type { Prisma } from "../../generated/prisma/client.js";
 
-export const PRAZO_PIX_MANUAL_MS = 24 * 60 * 60 * 1000;
+export const PRAZO_PIX_MANUAL_MS = 2 * 60 * 60 * 1000;
 export const filtroPixManualAprovado = { metodo: "pix", status: "aprovado", mercadoPagoId: null } as const satisfies Prisma.PagamentoWhereInput;
 export const filtroPixManualReembolsado = { metodo: "pix", status: "reembolsado", pixDevolucaoId: { not: null } } as const satisfies Prisma.PagamentoWhereInput;
 export const filtroDevolucaoPixPendente = {

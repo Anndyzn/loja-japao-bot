@@ -765,6 +765,21 @@ function concluirPedidoCheckout(pedido) {
     if (carrinhoSalvo) tentativaCheckout.concluir();
 }
 
+function confirmarCriacaoPedido(frete) {
+    const dialogo = document.querySelector("#confirmar-pedido");
+    const retirada = frete.servicoId === "retirada";
+    document.querySelector("#confirmar-entrega").textContent = retirada ? "Retirada gratuita na loja" :
+        [frete.ambiente === "local" ? "" : frete.transportadora, frete.servico, formatarMoeda(frete.valor)].filter(Boolean).join(" · ");
+    document.querySelector("#confirmar-endereco").textContent = retirada
+        ? "Combine o horário pelo WhatsApp." : formatarEndereco(lerEnderecoEntrega());
+    document.querySelector("#confirmar-total").textContent = paymentTotal.textContent;
+    dialogo.returnValue = "";
+    return new Promise(resolve => {
+        dialogo.onclose = () => resolve(dialogo.returnValue === "confirmar");
+        dialogo.showModal();
+    });
+}
+
 async function finalizarPedido(evento) {
     evento.preventDefault();
     if (!contaClienteAtual) { setFeedback("Entre na sua conta para finalizar a compra.", "error"); document.querySelector("#checkout-conta-link").focus(); return; }
@@ -780,6 +795,12 @@ async function finalizarPedido(evento) {
         }
 
         const frete = obterFreteSelecionado();
+        if (!await confirmarCriacaoPedido(frete)) {
+            checkoutForm.inert = false;
+            document.querySelector("#revisar-pedido").focus();
+            return;
+        }
+        if (!validarFrete()) return;
         const itensPedido = Array.from(carrinho.values()).map(i=>({produtoId:i.produto.id,quantidade:i.quantidade}));
         const formData = new FormData(checkoutForm);
         const telefonePedido = obterTexto(formData, "telefone");

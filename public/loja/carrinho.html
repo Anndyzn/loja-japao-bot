@@ -201,7 +201,7 @@
 
                     <section class="checkout-pagamento" aria-labelledby="metodo-pagamento">
                         <h3 id="metodo-pagamento">Pagamento por Pix</h3>
-                        <p id="pagamento-orientacao">Crie o pedido para ver a chave Pix. A loja confirma o recebimento após a transferência.</p>
+                        <p id="pagamento-orientacao">Ao criar o pedido, você reserva os produtos e tem 2 horas para pagar pelo Pix. A loja confirma o recebimento após a transferência.</p>
                         <dl class="checkout-valores">
                             <div><dt>Produtos</dt><dd id="payment-subtotal"></dd></div>
                             <div><dt>Frete</dt><dd id="payment-shipping"></dd></div>
@@ -210,7 +210,7 @@
                     </section>
 
                     <p class="checkout-legal-links">Antes de finalizar, consulte <a href="/loja/atendimento">atendimento e devoluções</a> e nosso <a href="/loja/privacidade">aviso de privacidade</a>.</p>
-                    <button type="submit">Criar pedido</button>
+                    <button type="submit" id="revisar-pedido" aria-haspopup="dialog">Revisar e criar pedido</button>
                 </section>
 
                 <section class="checkout-step" data-step="acompanhamento">
@@ -233,6 +233,20 @@
             <p class="store-support" data-atendimento-texto></p>
         </section>
     </main>
+
+    <dialog id="confirmar-pedido" aria-labelledby="confirmar-titulo" aria-describedby="confirmar-aviso">
+        <form method="dialog">
+            <h2 id="confirmar-titulo">Confirmar pedido?</h2>
+            <div class="confirmar-resumo">
+                <strong id="confirmar-entrega"></strong>
+                <p id="confirmar-endereco"></p>
+                <div><span>Total com frete</span><strong id="confirmar-total"></strong></div>
+            </div>
+            <p id="confirmar-aviso">Ao confirmar, você reserva os produtos. O pagamento é feito na próxima etapa.</p>
+            <button type="submit" value="confirmar">Confirmar pedido</button>
+            <button type="submit" value="voltar" class="ghost-button" autofocus>Voltar e revisar</button>
+        </form>
+    </dialog>
 
     <script src="/loja/carrinho.js" type="module"></script>
 </body>

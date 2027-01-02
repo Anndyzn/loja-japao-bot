@@ -1811,5 +1811,31 @@ body:has(.cart-drawer.open) { overflow: hidden; }
 .checkout-pagamento { padding-top: 14px; background: #faf7f2; }
 #pagamento-orientacao { font-size: .89rem; margin: 4px 0 14px; }
 #payment-total { font-size: 1.15rem; }
+#confirmar-pedido {
+    width: min(420px, calc(100% - 32px));
+    margin: auto;
+    padding: 22px;
+    border: 0;
+    border-radius: 18px;
+    color: var(--text);
+    box-shadow: var(--shadow);
+}
+#confirmar-pedido::backdrop { background: rgb(30 22 19 / 55%); }
+#confirmar-pedido form { display: grid; gap: 12px; overflow-wrap: anywhere; }
+#confirmar-pedido :is(h2, p) { margin: 0; }
+#confirmar-pedido p { line-height: 1.5; font-size: .95rem; }
+#confirmar-pedido button { min-height: 46px; border-radius: 10px; }
+.confirmar-resumo { padding: 14px; border-radius: 12px; background: #faf6f1; }
+.confirmar-resumo > div {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 6px;
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+}
+#confirmar-total { color: var(--green); font-size: 1.15rem; }
+
 .cart-page [data-step="pagamento"] button[type="submit"] { min-height: 50px; }
 .checkout-step h2[tabindex="-1"] { scroll-margin-top: 90px; }

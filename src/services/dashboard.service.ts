@@ -1,9 +1,13 @@
 import { prisma } from "../lib/prisma.js";
 import type { Prisma } from "../../generated/prisma/client.js";
-import { filtroDevolucaoPixPendente, filtroPixManualReembolsado, PRAZO_PIX_MANUAL_MS, selecionarPixManualAprovado } from "./pix.service.js";
+import { obterPrazoPixManual, filtroDevolucaoPixPendente, filtroPixManualReembolsado, PRAZO_PIX_MANUAL_MS, selecionarPixManualAprovado } from "./pix.service.js";
 
 export async function obterResumoDashboard() {
-    const limiteRevisaoPagamento = new Date(Date.now() - PRAZO_PIX_MANUAL_MS);
+    const agora = Date.now();
+    const revisarPagamento: Prisma.PedidoWhereInput = { OR: [
+        { cobrancaMercadoPago: { is: null }, criadoEm: { lte: new Date(agora - PRAZO_PIX_MANUAL_MS) } },
+        { cobrancaMercadoPago: { isNot: null }, criadoEm: { lte: new Date(agora - 86400000) } }
+    ] };
     const precisaPosVenda: Prisma.PedidoWhereInput = { OR: [
         { solicitacoesPosVenda: { some: { status: { not: "encerrada" } } } },
         filtroDevolucaoPixPendente
@@ -121,10 +125,10 @@ export async function obterResumoDashboard() {
         }),
         Promise.all([
             prisma.pedido.findMany({ take: 3, where: precisaPosVenda, include: incluirClientePedido, orderBy: { criadoEm: "asc" } }),
-            prisma.pedido.findMany({ take: 2, where: { ...precisaPagamento, criadoEm: { lte: limiteRevisaoPagamento } }, include: incluirClientePedido, orderBy: { criadoEm: "asc" } }),
+            prisma.pedido.findMany({ take: 2, where: { ...precisaPagamento, AND: revisarPagamento }, include: incluirClientePedido, orderBy: { criadoEm: "asc" } }),
             prisma.pedido.findMany({ take: 2, where: precisaRastreio, include: incluirClientePedido, orderBy: { criadoEm: "asc" } }),
             prisma.pedido.findMany({ take: 2, where: precisaEnvio, include: incluirClientePedido, orderBy: { criadoEm: "asc" } }),
-            prisma.pedido.findMany({ take: 2, where: { ...precisaPagamento, criadoEm: { gt: limiteRevisaoPagamento } }, include: incluirClientePedido, orderBy: { criadoEm: "asc" } })
+            prisma.pedido.findMany({ take: 2, where: { ...precisaPagamento, AND: { NOT: revisarPagamento } }, include: incluirClientePedido, orderBy: { criadoEm: "asc" } })
         ]).then(grupos => [...new Map(grupos.flat().map(pedido => [pedido.id, pedido])).values()]),
         prisma.produto.findMany({
             take: 5,
@@ -205,6 +209,7 @@ export async function obterResumoDashboard() {
                 },
                 total: Number(pedido.total),
                 status: pedido.status,
+                pixPrazo: pedido.cobrancaMercadoPago ? null : obterPrazoPixManual(pedido, agora),
                 pagamentoMercadoPagoIniciado: pedido.cobrancaMercadoPago !== null,
                 pagamentoMercadoPagoEmRevisao: pedido.cobrancaMercadoPago?.revisao ?? false,
                 posVendaPendente: pedido.solicitacoesPosVenda.length > 0,

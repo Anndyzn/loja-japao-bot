@@ -1182,7 +1182,7 @@ GET /dashboard/resumo
 No painel, o dashboard mostra as tarefas do atendimento: pagamentos pendentes,
 pedidos sem rastreio, pedidos prontos para envio e solicitacoes abertas. Cada
 cartao abre a lista correspondente. A fila destaca primeiro pagamentos
-pendentes ha mais de 24 horas, depois rastreio, envio e pendencias recentes. Tambem ha
+pendentes para revisao (Pix manual apos 2 horas e Mercado Pago apos 24 horas), depois rastreio, envio e pendencias recentes. Tambem ha
 uma lista de produtos com estoque baixo. Os totais vem do backend.
 
 ## WhatsApp
@@ -1742,7 +1742,7 @@ atrasadas. Teste: node --test tests/conta-solicitacoes.test.mjs e npm run test:c
 
 ### Espera pelo pagamento e loja no celular
 
-- O prazo para pagar por Pix manual é de 24 horas a partir da criação do pedido. No modo Pix manual, a loja mostra a data e, após o prazo, oculta a chave em pedidos pendentes e orienta o cliente a falar com a loja antes de pagar.
+- O prazo para pagar por Pix manual é de 2 horas a partir da criação do pedido. No modo Pix manual, a loja mostra a data e, após o prazo, oculta a chave em pedidos pendentes e orienta o cliente a falar com a loja antes de pagar.
 - Admin > Pedidos destaca o Pix manual com prazo encerrado. Confira o extrato: confirme o Pix que já entrou se o pedido ainda puder ser atendido, ou cancele manualmente depois da revisão. O estoque continua reservado até o cancelamento. Use o fluxo de devolução para um Pix recebido em pedido já cancelado.
 - O filtro “Aguardando pagamento há” aceita 12, 24, 48 ou 72 horas, aplica a seleção antes da paginação e traz os mais antigos primeiro. Confirme Pix manual apenas para pedidos sem cobrança iniciada no Mercado Pago.
 - A loja no celular tem navegação inferior (Loja, Pedidos, Solicitar, Conta e Carrinho), banner compacto, catálogo em duas colunas a partir de 360px e resumo do carrinho acima da navegação.

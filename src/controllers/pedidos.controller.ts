@@ -12,8 +12,8 @@ import { idEhInvalido, validarAtualizacaoStatusPedido, validarCriacaoPedido } fr
 async function responderListagemPedidos(req: Request, res: Response, clienteId?: number) {
     const { status, pagina, limite, busca, precisaAcao, acao, ciclo, esperaPixHoras } = req.query;
 
-    if (esperaPixHoras !== undefined && (typeof esperaPixHoras !== "string" || !["12", "24", "48", "72"].includes(esperaPixHoras))) {
-        return res.status(400).json({ mensagem: "Espera pelo Pix deve ser 12, 24, 48 ou 72 horas" });
+    if (esperaPixHoras !== undefined && (typeof esperaPixHoras !== "string" || !["2", "12", "24", "48", "72"].includes(esperaPixHoras))) {
+        return res.status(400).json({ mensagem: "Espera pelo Pix deve ser 2, 12, 24, 48 ou 72 horas" });
     }
 
     if (precisaAcao !== undefined && precisaAcao !== "true" && precisaAcao !== "false") {

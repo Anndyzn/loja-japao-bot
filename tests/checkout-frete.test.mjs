@@ -42,6 +42,11 @@ function deferred() { let resolve; const promise = new Promise(r => { resolve = 
 async function loja(handler = async () => json({subtotalProdutos: 20, opcoes: [opcao()]}), opcoesTeste = {}) {
     const dom = new Map(), calls = [];
     const el = id => { if (!dom.has(id)) dom.set(id, new Element()); return dom.get(id); };
+    const dialogo = el('#confirmar-pedido');
+    dialogo.showModal = () => {
+        dialogo.returnValue = opcoesTeste.confirmar ? opcoesTeste.confirmar() : 'confirmar';
+        dialogo.onclose();
+    };
     const form = el('#checkout-form');
     form.elements = Object.fromEntries(['nome','cpf','telefone','email','cep','endereco','numero','complemento','bairro','cidade','estado','referencia','observacao','metodo'].map(k => [k, new Element()]));
     Object.assign(form.elements.cep, {value: '01001000'});
@@ -135,6 +140,21 @@ test('falha do provedor limpa cotacao anterior e impede checkout', async () => {
     assert.ok(l.calls.every(c => c.path === '/fretes/cotacao'));
 });
 
+test('cotação que vence com a confirmação aberta exige novo cálculo', async () => {
+    const frete = opcao();
+    const l = await loja(async () => json({subtotalProdutos: 20, opcoes: [frete]}), {
+        confirmar: () => { frete.expiraEm = Date.now() - 1; return 'confirmar'; }
+    });
+    preencherEntrega(l);
+    await l.calcular();
+    await l.selecionar('cotacao');
+    l.api.navegarEtapa('pagamento');
+    await l.finalizar();
+    assert.equal(l.api.etapa(), 'entrega');
+    assert.match(l.el('#frete-feedback').textContent, /cotação venceu/);
+    assert.equal(l.calls.some(c => c.path === '/checkout'), false);
+});
+
 test('cotacao vencida nao envia cliente nem pedido', async () => {
     const l = await loja(async () => json({subtotalProdutos: 20, opcoes: [opcao('vencida', Date.now() - 1000)]}));
     await l.calcular(); await l.selecionar('vencida'); await l.finalizar();
@@ -149,7 +169,7 @@ test('checkout envia token, evita envio duplo e exibe total retornado pelo servi
         throw Error('Rota inesperada');
     });
     await l.calcular(); await l.selecionar('cotacao');
-    const envio = l.finalizar(); await l.finalizar();
+    const envio = l.finalizar(); await l.finalizar(); await new Promise(resolve => setImmediate(resolve));
     assert.equal(l.form.inert, true);
     assert.equal(l.calls.filter(c => c.path === '/checkout').length, 1);
     checkout.resolve(json({id:42,total:38.75,subtotalProdutos:20,freteValor:18.75,freteServico:'PAC',freteTransportadora:'Correios',fretePrazoDias:5,freteAmbiente:'sandbox',status:'pendente'})); await envio;
@@ -167,6 +187,23 @@ test('falha na criacao libera formulario para tentar de novo sem perder o carrin
     await l.calcular(); await l.selecionar('cotacao'); await l.finalizar();
     assert.equal(l.form.inert, false); assert.match(l.el('#store-feedback').textContent, /Pedido recusado/);
     await l.finalizar(); assert.equal(l.calls.filter(c => c.path === '/checkout').length, 2);
+});
+
+test('voltar ou fechar a confirmação mantém o carrinho sem criar pedido', async () => {
+    for (const resposta of ['voltar', '']) {
+        const l = await loja(undefined, {confirmar: () => resposta});
+        preencherEntrega(l);
+        await l.calcular();
+        await l.selecionar('cotacao');
+        l.api.navegarEtapa('pagamento');
+        await l.finalizar();
+        assert.match(l.el('#confirmar-total').textContent, /38,75/);
+        assert.match(l.el('#confirmar-entrega').textContent, /PAC.*18,75/);
+        assert.equal(l.api.etapa(), 'pagamento');
+        assert.equal(l.form.inert, false);
+        assert.equal(l.calls.some(c => c.path === '/checkout'), false);
+        assert.ok(l.storage.has('lojaJapaoCarrinho'));
+    }
 });
 
 const compraOk = async path => {

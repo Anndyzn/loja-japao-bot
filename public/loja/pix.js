@@ -74,7 +74,18 @@ export function criarQuadroPix(pedido) {
         }).format(prazo);
         limite.textContent = "Pague até " + data + " (horário de Brasília).";
         quadro.append(limite);
-        timerPrazoPix = setTimeout(mostrarPrazoEncerrado, Math.max(0, prazo - Date.now()));
+        const restante = document.createElement("strong");
+        quadro.append(restante);
+        function atualizarTempo() {
+            const ms = prazo - Date.now();
+            if (ms <= 0) return mostrarPrazoEncerrado();
+            const minutos = Math.ceil(ms / 60000);
+            const horas = Math.floor(minutos / 60);
+            restante.textContent = ms < 60000 ? "Falta menos de 1 minuto para pagar."
+                : "Tempo restante: " + (horas ? horas + " h " : "") + (minutos % 60) + " min";
+            timerPrazoPix = setTimeout(atualizarTempo, Math.min(ms, 60000));
+        }
+        atualizarTempo();
     }
     orientacao.textContent = "No app do banco, faça um Pix com a chave e o valor acima. Confira o recebedor. Se já pagou, aguarde a confirmação da loja.";
     quadro.append(valor, recebedor, rotulo, copiar, feedback, orientacao);

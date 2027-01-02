@@ -44,19 +44,26 @@ test('Pix manual mostra o prazo e oculta a chave quando o prazo termina com a te
     let encerrarPrazo;
     const temporizador=mock.method(globalThis,'setTimeout',(callback)=>{encerrarPrazo=callback;return 1;});
     try {
-        const pagueAte=new Date(Date.now()+60000).toISOString();
+        const inicio=Date.now();
+        const relogio=mock.method(Date,'now',()=>inicio);
+        const pagueAte=new Date(inicio+7200000).toISOString();
         const manual={...pedido,mercadoPago:null,pix:{chave:'chave-teste',recebedor:'Loja'},pixPrazo:{pagarAte:pagueAte,vencido:false}};
         const quadro=criarQuadroPagamento(manual);
         assert.ok(arvore(quadro).some(n=>n.textContent.startsWith('Pague até ')));
         assert.ok(arvore(quadro).some(n=>n.value==='chave-teste'));
         assert.equal(typeof encerrarPrazo,'function');
+        assert.ok(arvore(quadro).some(n=>n.textContent.includes('2 h 0 min')));
+        relogio.mock.mockImplementation(()=>inicio+7199000);
+        encerrarPrazo();
+        assert.ok(arvore(quadro).some(n=>n.textContent.includes('menos de 1 minuto')));
+        relogio.mock.mockImplementation(()=>inicio+7200000);
         encerrarPrazo();
         assert.ok(arvore(quadro).some(n=>n.textContent==='Prazo do Pix encerrado'));
         assert.ok(arvore(quadro).some(n=>n.href==='/loja/atendimento'));
         assert.ok(!arvore(quadro).some(n=>n.tag==='input'||n.tag==='button'));
         const expirado=criarQuadroPagamento({...manual,pixPrazo:{pagarAte:pagueAte,vencido:true}});
         assert.ok(!arvore(expirado).some(n=>n.tag==='input'||n.tag==='button'));
-    } finally {temporizador.mock.restore();}
+    } finally {temporizador.mock.restore(); Date.now.mock.restore();}
 });
 test('pagamento abre em outra aba e deixa acompanhamento na loja',async()=>{
     const destinos=[];globalThis.location={assign:url=>destinos.push(url)};
